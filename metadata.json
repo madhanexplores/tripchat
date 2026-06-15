@@ -1,0 +1,6 @@
+{
+  "name": "TripChat",
+  "description": "A modern travel social networking and trip management platform with real-time tracking, chat, and interactive map visualizations.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

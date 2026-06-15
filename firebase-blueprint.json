@@ -1,0 +1,273 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User profile with travel stats, achievements, following lists and visited places",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "The unique user ID" },
+        "username": { "type": "string", "description": "Unique username handle" },
+        "displayName": { "type": "string", "description": "User display name" },
+        "email": { "type": "string", "description": "The email address of the user" },
+        "phoneNumber": { "type": "string", "description": "The user's phone number" },
+        "photoURL": { "type": "string", "description": "The URL to the user's profile picture" },
+        "coverURL": { "type": "string", "description": "The URL to the user's profile cover image" },
+        "bio": { "type": "string", "description": "The user's biography" },
+        "totalTrips": { "type": "integer", "description": "Total number of trips taken" },
+        "totalDistance": { "type": "number", "description": "Total travel distance in kilometers" },
+        "totalExpenses": { "type": "number", "description": "Total expenses logged" },
+        "followersCount": { "type": "integer", "description": "Number of followers" },
+        "followingCount": { "type": "integer", "description": "Number of following users" },
+        "followers": { "type": "array", "items": { "type": "string" }, "description": "Array of follower user IDs" },
+        "following": { "type": "array", "items": { "type": "string" }, "description": "Array of following user IDs" },
+        "achievements": { "type": "array", "items": { "type": "string" }, "description": "Array of unlocked achievement IDs" },
+        "visitedPlaces": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "cityName": { "type": "string" },
+              "coords": {
+                "type": "object",
+                "properties": {
+                  "lat": { "type": "number" },
+                  "lng": { "type": "number" }
+                }
+              },
+              "visitedAt": { "type": "string", "format": "date-time" }
+            }
+          }
+        },
+        "isPrivate": { "type": "boolean", "description": "Whether the user's profile is private and requires follow approvals" }
+      },
+      "required": ["id", "username", "displayName", "email"]
+    },
+    "Trip": {
+      "title": "Trip",
+      "description": "A trip detail shared among travelers",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique identifier of the trip" },
+        "name": { "type": "string", "description": "The name of the trip" },
+        "destination": { "type": "string", "description": "Trip destination" },
+        "destinationCoords": {
+          "type": "object",
+          "properties": {
+            "lat": { "type": "number" },
+            "lng": { "type": "number" }
+          }
+        },
+        "startDate": { "type": "string", "description": "ISO start date" },
+        "endDate": { "type": "string", "description": "ISO end date" },
+        "description": { "type": "string", "description": "Short description of the trip" },
+        "budget": { "type": "number", "description": "Budget calculated for the trip" },
+        "coverImage": { "type": "string", "description": "URL of the cover photo" },
+        "status": { "type": "string", "enum": ["active", "completed"] },
+        "members": { "type": "array", "items": { "type": "string" }, "description": "List of user IDs participating in the trip" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "destination", "members", "status", "createdAt"]
+    },
+    "Chat": {
+      "title": "Chat",
+      "description": "A group or direct chat room",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique identity of the chat room" },
+        "name": { "type": "string", "description": "Name of the group chat" },
+        "isGroup": { "type": "boolean", "description": "Whether this represents a group chat" },
+        "members": { "type": "array", "items": { "type": "string" }, "description": "Array of member user IDs" },
+        "photoURL": { "type": "string" },
+        "lastMessage": { "type": "string" },
+        "lastMessageSenderId": { "type": "string" },
+        "lastMessageTime": { "type": "string" },
+        "tripId": { "type": "string", "description": "Association with a trip ID" }
+      },
+      "required": ["id", "isGroup", "members"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "An individual message sent within a chat",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique message ID" },
+        "chatId": { "type": "string", "description": "The associated chat ID" },
+        "senderId": { "type": "string", "description": "Sender user ID" },
+        "senderName": { "type": "string", "description": "Display name of sender at send time" },
+        "senderPhoto": { "type": "string", "description": "Profile photo of sender at send time" },
+        "content": { "type": "string", "description": "Text body of message" },
+        "type": { "type": "string", "enum": ["text", "image", "voice", "location"] },
+        "mediaUrl": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "chatId", "senderId", "content", "type", "createdAt"]
+    },
+    "TripEvent": {
+      "title": "TripEvent",
+      "description": "An event pin or check-in on a trip timeline",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tripId": { "type": "string" },
+        "title": { "type": "string" },
+        "type": { "type": "string" },
+        "timestamp": { "type": "string" },
+        "notes": { "type": "string" }
+      },
+      "required": ["id", "tripId", "title", "type", "timestamp"]
+    },
+    "TripExpense": {
+      "title": "TripExpense",
+      "description": "A shared expense incurred during a journey",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tripId": { "type": "string" },
+        "title": { "type": "string" },
+        "amount": { "type": "number" },
+        "category": { "type": "string" },
+        "payerId": { "type": "string" },
+        "splitBetween": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["id", "tripId", "title", "amount", "category", "payerId"]
+    },
+    "TripNote": {
+      "title": "TripNote",
+      "description": "Planning notes or checklists for a group trip",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tripId": { "type": "string" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "type": { "type": "string" },
+        "isShared": { "type": "boolean" },
+        "authorId": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "tripId", "title", "type", "authorId", "createdAt"]
+    },
+    "SavedMarker": {
+      "title": "SavedMarker",
+      "description": "A custom pinned geographic marker on the map",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "name", "lat", "lng", "createdAt"]
+    },
+    "FriendRequest": {
+      "title": "FriendRequest",
+      "description": "Follow approval application for private accounts",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "senderId": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "senderId", "receiverId", "status", "createdAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Alert Center real-time notification to trigger responsive overlay buttons",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "type": { "type": "string", "enum": ["friend_request", "chat_message", "trip_invite", "expense_update", "location_alert"] },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "senderId": { "type": "string" },
+        "receiverId": { "type": "string" },
+        "tripId": { "type": "string" },
+        "read": { "type": "boolean" },
+        "responseStatus": { "type": "string", "enum": ["accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "type", "title", "message", "receiverId", "read", "createdAt"]
+    },
+    "TripInvite": {
+      "title": "TripInvite",
+      "description": "Structured invite request document verifying invitation status",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tripId": { "type": "string" },
+        "tripName": { "type": "string" },
+        "inviterId": { "type": "string" },
+        "inviterName": { "type": "string" },
+        "inviteeId": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tripId", "tripName", "inviterId", "inviterName", "inviteeId", "status", "createdAt"]
+    },
+    "TripMemberSetting": {
+      "title": "TripMemberSetting",
+      "description": "Trip specific configuration mapping showing subset of trackable members",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "tripId": { "type": "string" },
+        "userId": { "type": "string" },
+        "visibleMembers": { "type": "array" }
+      },
+      "required": ["id", "tripId", "userId", "visibleMembers"]
+    }
+  },
+  "firestore": {
+    "users/{userId}": {
+      "schema": "UserProfile",
+      "description": "User profiles with their detailed stats and social links"
+    },
+    "trips/{tripId}": {
+      "schema": "Trip",
+      "description": "Trip documentation with coordinates, duration, and co-travelers"
+    },
+    "chats/{chatId}": {
+      "schema": "Chat",
+      "description": "Individual and group chats associated with trips or directly as friends list"
+    },
+    "messages/{messageId}": {
+      "schema": "ChatMessage",
+      "description": "Chronological log of chat messages spanning all chat rooms"
+    },
+    "tripEvents/{eventId}": {
+      "schema": "TripEvent",
+      "description": "Timeline events for active trip routes"
+    },
+    "tripExpenses/{expenseId}": {
+      "schema": "TripExpense",
+      "description": "Logged financial expenses for trippers"
+    },
+    "tripNotes/{noteId}": {
+      "schema": "TripNote",
+      "description": "General text notes and task checklists for trip planning"
+    },
+    "savedMarkers/{markerId}": {
+      "schema": "SavedMarker",
+      "description": "User custom dropped map markers"
+    },
+    "friendRequests/{requestId}": {
+      "schema": "FriendRequest",
+      "description": "Pending and past follow requests for private profiles"
+    },
+    "notifications/{notifId}": {
+      "schema": "Notification",
+      "description": "User specific real-time alerts and interaction payloads"
+    },
+    "tripInvites/{inviteId}": {
+      "schema": "TripInvite",
+      "description": "Cross-user trip connection inquiries and follow requests"
+    },
+    "tripMemberSettings/{settingId}": {
+      "schema": "TripMemberSetting",
+      "description": "Personalized co-traveler member location filters and visibility presets"
+    }
+  }
+}

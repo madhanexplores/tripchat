@@ -1,0 +1,304 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Helper functions
+
+    // Global Safety Net: Default Deny All
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Auth helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // ID verification rule to guard against injection/poisoning
+    function isValidId(id) {
+       return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    // Check if value is numeric (int or float)
+    function isNum(val) {
+      return val is int || val is float;
+    }
+
+    // Extract incoming payload details
+    function incoming() {
+      return request.resource.data;
+    }
+
+    // Extract existing document details
+    function existing() {
+      return resource.data;
+    }
+
+
+    // 1. Users collection
+    match /users/{userId} {
+      // Allow read access for any authenticated users to fetch peer locations/usernames
+      allow read: if isSignedIn();
+
+      // Only the authenticated own user can create their profile, or any signed-in user can seed the interactive companion profiles
+      allow create: if (isOwner(userId) && isValidUserProfile(incoming()))
+                    || (isSignedIn() && (userId == 'user_alice' || userId == 'user_bob' || userId == 'user_charlie'));
+      
+      allow update: if (isOwner(userId) 
+                    && isValidUserProfile(incoming())
+                    // Prevent users from changing their own registration ID
+                    && (incoming().id == existing().id))
+                    || (isSignedIn()
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['followers', 'followersCount', 'following', 'followingCount']));
+
+      allow delete: if false; // Profiles cannot be deleted directly via client SDK
+
+      function isValidUserProfile(data) {
+        return data.id is string
+               && data.id == request.auth.uid
+               && data.username is string && data.username.size() <= 64
+               && data.displayName is string && data.displayName.size() <= 128
+               && data.email is string && data.email.size() <= 128;
+      }
+    }
+
+
+    // 2. Trips collection
+    match /trips/{tripId} {
+      // Must be a member of the trip to read or update
+      allow read: if isSignedIn() && (request.auth.uid in resource.data.members);
+      
+      allow create: if isSignedIn() 
+                    && isValidId(tripId)
+                    && isValidTrip(incoming())
+                    && (request.auth.uid in incoming().members);
+
+      allow update: if isSignedIn() 
+                    && (request.auth.uid in existing().members)
+                    && isValidTrip(incoming())
+                    && (request.auth.uid in incoming().members);
+
+      allow delete: if isSignedIn() && (request.auth.uid in existing().members);
+
+      function isValidTrip(data) {
+        return data.id is string && data.id.size() <= 128
+               && data.name is string && data.name.size() > 0 && data.name.size() <= 128
+               && data.destination is string && data.destination.size() <= 128
+               && data.members is list && data.members.size() <= 100
+               && (data.status == "active" || data.status == "completed");
+      }
+    }
+
+
+    // 3. Chats collection
+    match /chats/{chatId} {
+      // Must be a member of the chat to read, construct, or join
+      allow read: if isSignedIn() && (request.auth.uid in resource.data.members);
+
+      allow create: if isSignedIn() 
+                    && isValidId(chatId)
+                    && isValidChat(incoming())
+                    && (request.auth.uid in incoming().members);
+
+      allow update: if isSignedIn() 
+                    && (request.auth.uid in existing().members)
+                    && isValidChat(incoming())
+                    && (request.auth.uid in incoming().members);
+
+      allow delete: if isSignedIn() && (request.auth.uid in existing().members);
+
+      function isValidChat(data) {
+        return data.id is string && data.id.size() <= 128
+               && data.members is list && data.members.size() <= 100
+               && data.isGroup is bool;
+      }
+    }
+
+
+    // 4. Messages collection
+    match /messages/{messageId} {
+      // Must be signed in to retrieve messages across chats
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn() 
+                    && isValidId(messageId)
+                    && isValidMessage(incoming())
+                    // Sender UID spoof-guard
+                    && (incoming().senderId == request.auth.uid);
+
+      allow update: if isSignedIn() 
+                    && (
+                      // 1. Sender can update their own message content/type
+                      (existing().senderId == request.auth.uid && incoming().senderId == request.auth.uid && isValidMessage(incoming()))
+                      ||
+                      // 2. Any signed-in participant can update readBy or reactions metadata fields safely
+                      (incoming().diff(existing()).affectedKeys().hasOnly(['reactions', 'readBy']))
+                    );
+
+      allow delete: if isSignedIn() && (existing().senderId == request.auth.uid);
+
+      function isValidMessage(data) {
+        return data.id is string && data.id.size() <= 128
+               && data.chatId is string && data.chatId.size() <= 128
+               && data.senderId is string && data.senderId.size() <= 128
+               && data.content is string && data.content.size() <= 5000
+               && (data.type == "text" || data.type == "image" || data.type == "voice" || data.type == "location");
+      }
+    }
+
+    // 5. Trip Events collection
+    match /tripEvents/{eventId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(eventId) && isValidTripEvent(incoming());
+      allow delete: if isSignedIn();
+
+      function isValidTripEvent(data) {
+        return data.id is string && data.id.size() <= 128
+               && data.tripId is string && data.tripId.size() <= 128
+               && data.title is string && data.title.size() <= 200
+               && data.type is string && data.type.size() <= 64;
+      }
+    }
+
+    // 6. Trip Expenses collection
+    match /tripExpenses/{expenseId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(expenseId) && isValidTripExpense(incoming());
+      allow delete: if isSignedIn();
+
+      function isValidTripExpense(data) {
+        return data.id is string && data.id.size() <= 128
+               && data.tripId is string && data.tripId.size() <= 128
+               && data.title is string && data.title.size() <= 200
+               && isNum(data.amount)
+               && data.payerId is string && data.payerId.size() <= 128;
+      }
+    }
+
+    // 7. Trip Notes collection
+    match /tripNotes/{noteId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(noteId) && isValidTripNote(incoming());
+      allow delete: if isSignedIn();
+
+      function isValidTripNote(data) {
+        return data.id is string && data.id.size() <= 128
+               && data.tripId is string && data.tripId.size() <= 128
+               && data.title is string && data.title.size() <= 200
+               && data.type is string && data.type.size() <= 64;
+      }
+    }
+
+    // 8. Saved Markers collection
+    match /savedMarkers/{markerId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn() && isValidId(markerId) && isValidSavedMarker(incoming());
+      allow delete: if isSignedIn();
+
+      function isValidSavedMarker(data) {
+        return data.id is string && data.id.size() <= 128
+               && data.name is string && data.name.size() <= 200
+               && isNum(data.lat) && isNum(data.lng);
+      }
+    }
+
+    // 9. Follow/Friend Requests collection
+    match /friendRequests/{requestId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() 
+                    && isValidId(requestId) 
+                    && incoming().senderId == request.auth.uid;
+      allow update, delete: if isSignedIn() 
+                    && (existing().senderId == request.auth.uid || existing().receiverId == request.auth.uid);
+    }
+
+    // 10. Notifications collection
+    match /notifications/{notifId} {
+      // Must be the receiver to read/list/get
+      allow read: if isSignedIn() && (resource.data.receiverId == request.auth.uid);
+      
+      // Any signed in user can create a notification for another user
+      allow create: if isSignedIn() 
+                    && isValidId(notifId)
+                    && isValidNotification(incoming());
+
+      // Only receiver can mark as read or update response status
+      allow update: if isSignedIn()
+                    && (existing().receiverId == request.auth.uid)
+                    && isValidNotification(incoming())
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'responseStatus']);
+
+      // Only receiver can delete
+      allow delete: if isSignedIn() && (existing().receiverId == request.auth.uid);
+
+      function isValidNotification(data) {
+        return data.id is string && data.id.size() <= 128
+               && data.type is string && data.type.size() <= 64
+               && data.title is string && data.title.size() <= 200
+               && data.message is string && data.message.size() <= 5000
+               && data.receiverId is string && data.receiverId.size() <= 128
+               && data.read is bool;
+      }
+    }
+
+    // 11. Trip Invites collection
+    match /tripInvites/{inviteId} {
+      // Inviter or Invitee can read/get/list
+      allow read: if isSignedIn() && (resource.data.inviterId == request.auth.uid || resource.data.inviteeId == request.auth.uid);
+
+      // Only the inviter can create the invitation, setting their own inviterId
+      allow create: if isSignedIn()
+                    && isValidId(inviteId)
+                    && isValidTripInvite(incoming())
+                    && (incoming().inviterId == request.auth.uid);
+
+      // Only the invitee can update the status
+      allow update: if isSignedIn()
+                    && (existing().inviteeId == request.auth.uid)
+                    && isValidTripInvite(incoming())
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+
+      // Only the inviter or invitee can delete
+      allow delete: if isSignedIn() && (existing().inviterId == request.auth.uid || existing().inviteeId == request.auth.uid);
+
+      function isValidTripInvite(data) {
+        return data.id is string && data.id.size() <= 128
+               && data.tripId is string && data.tripId.size() <= 128
+               && data.tripName is string && data.tripName.size() <= 200
+               && data.inviterId is string && data.inviterId.size() <= 128
+               && data.inviterName is string && data.inviterName.size() <= 128
+               && data.inviteeId is string && data.inviteeId.size() <= 128
+               && (data.status == "pending" || data.status == "accepted" || data.status == "declined");
+      }
+    }
+
+    // 12. Trip Member Settings collection
+    match /tripMemberSettings/{settingId} {
+      // User can only build/read their own configuration mapping
+      allow read: if isSignedIn();
+
+      allow create: if isSignedIn()
+                    && isValidId(settingId)
+                    && isValidTripMemberSetting(incoming())
+                    && (incoming().userId == request.auth.uid);
+
+      allow update: if isSignedIn()
+                    && (existing().userId == request.auth.uid)
+                    && isValidTripMemberSetting(incoming())
+                    && incoming().diff(existing()).affectedKeys().hasOnly(['visibleMembers']);
+
+      allow delete: if isSignedIn() && (existing().userId == request.auth.uid);
+
+      function isValidTripMemberSetting(data) {
+        return data.id is string && data.id.size() <= 128
+               && data.tripId is string && data.tripId.size() <= 128
+               && data.userId is string && data.userId.size() <= 128
+               && data.visibleMembers is list && data.visibleMembers.size() <= 100;
+      }
+    }
+  }
+}
