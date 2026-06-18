@@ -1,7 +1,20 @@
 import { initializeApp, getApps } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer } from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
+import { initializeFirestore, doc, getDocFromServer } from 'firebase/firestore';
+import firebaseConfigFallback from '../firebase-applet-config.json';
+
+// Build dynamic config supporting custom env variables in production, falling back to local workspace config
+const env = (import.meta as any).env || {};
+
+const firebaseConfig = {
+  apiKey: env.VITE_FIREBASE_API_KEY || firebaseConfigFallback.apiKey,
+  authDomain: env.VITE_FIREBASE_AUTH_DOMAIN || firebaseConfigFallback.authDomain,
+  projectId: env.VITE_FIREBASE_PROJECT_ID || firebaseConfigFallback.projectId,
+  storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfigFallback.storageBucket,
+  messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfigFallback.messagingSenderId,
+  appId: env.VITE_FIREBASE_APP_ID || firebaseConfigFallback.appId,
+  firestoreDatabaseId: env.VITE_FIREBASE_DATABASE_ID || firebaseConfigFallback.firestoreDatabaseId,
+};
 
 export const isFirebaseConfigured = !!(firebaseConfig && firebaseConfig.apiKey && firebaseConfig.apiKey.trim() !== "");
 
@@ -13,7 +26,9 @@ if (isFirebaseConfigured) {
   try {
     const apps = getApps();
     appInstance = apps.length === 0 ? initializeApp(firebaseConfig) : apps[0];
-    dbInstance = getFirestore(appInstance, firebaseConfig.firestoreDatabaseId || '(default)');
+    dbInstance = initializeFirestore(appInstance, {
+      experimentalForceLongPolling: true,
+    }, firebaseConfig.firestoreDatabaseId || '(default)');
     authInstance = getAuth(appInstance);
   } catch (error) {
     console.warn("Failed to initialize Firebase SDK:", error);
