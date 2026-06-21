@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useCallback } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { useAppState } from '../context/StateContext';
+import { TripPlace } from '../types';
 import { Search, Compass, Plus, Navigation2, MapPin, Map, Layers, RefreshCw, Bookmark, PlusCircle, X, Users, Bell, Briefcase } from 'lucide-react';
 
 interface MapViewProps {
@@ -21,75 +22,98 @@ const getMarkerSvgHtml = (className: string, options: {
 }) => {
   const { isVisited, isFavorite, isTravelHistory, isSearch, category, markerType, title } = options;
   
-  let gradStart = '#fb923c'; 
-  let gradEnd = '#ea580c';   
-  let glowHtml = '';
+  // Classify markers to the correct status
+  let type: 'traveled' | 'want_to_go' | 'favorite' | 'trip' | 'petrol' | 'food' | 'hotel' | 'personal' = 'personal';
+
+  if (isVisited || isTravelHistory || markerType === 'traveled' || category === 'traveled') {
+    type = 'traveled';
+  } else if (markerType === 'want_to_go' || category === 'want_to_go') {
+    type = 'want_to_go';
+  } else if (markerType === 'favorite' || isFavorite || category === 'favorite') {
+    type = 'favorite';
+  } else if (markerType === 'trip' || category === 'trip') {
+    type = 'trip';
+  } else if (markerType === 'petrol' || category === 'petrol' || category === 'fuel') {
+    type = 'petrol';
+  } else if (markerType === 'food' || category === 'food') {
+    type = 'food';
+  } else if (markerType === 'hotel' || category === 'hotel') {
+    type = 'hotel';
+  }
+
+  let gradStart = '#3b82f6'; 
+  let gradEnd = '#1d4ed8';   
   let innerHtml = '📍';
+  let innerCircleFill = '#172554'; 
+  const svgPathD = "M18 44 C27 30, 33 20, 33 14 C33 7, 26 2, 18 2 C10 2, 3 7, 3 14 C3 20, 9 30, 18 44 Z"; 
 
+  switch (type) {
+    case 'traveled':
+      gradStart = '#10b981';
+      gradEnd = '#047857';
+      innerHtml = `<span class="text-[15px] font-black text-white" style="text-shadow: 0 1px 2px rgba(0,0,0,0.5);">✓</span>`;
+      innerCircleFill = '#022c22';
+      break;
+
+    case 'want_to_go':
+      gradStart = '#a855f7';
+      gradEnd = '#3b82f6';
+      innerHtml = `<span class="text-xs">🎯</span>`;
+      innerCircleFill = '#1e1b4b';
+      break;
+
+    case 'favorite':
+      gradStart = '#fbbf24';
+      gradEnd = '#ca8a04';
+      innerHtml = `<span class="text-xs">⭐</span>`;
+      innerCircleFill = '#451a03';
+      break;
+
+    case 'trip':
+      gradStart = '#f97316';
+      gradEnd = '#c2410c';
+      innerHtml = `<span class="text-xs">🧳</span>`;
+      innerCircleFill = '#431407';
+      break;
+
+    case 'petrol':
+      gradStart = '#fbbf24';
+      gradEnd = '#d97706';
+      innerHtml = `<span class="text-xs">⛽</span>`;
+      innerCircleFill = '#3f1a01';
+      break;
+
+    case 'food':
+      gradStart = '#ef4444';
+      gradEnd = '#b91c1c';
+      innerHtml = `<span class="text-xs">🍔</span>`;
+      innerCircleFill = '#450a0a';
+      break;
+
+    case 'hotel':
+      gradStart = '#818cf8';
+      gradEnd = '#4f46e5';
+      innerHtml = `<span class="text-xs">🏨</span>`;
+      innerCircleFill = '#1e1b4b';
+      break;
+
+    default: // personal/custom
+      gradStart = '#3b82f6';
+      gradEnd = '#1d4ed8';
+      innerHtml = `<span class="text-xs">📍</span>`;
+      innerCircleFill = '#172554';
+      break;
+  }
+
+  let glowHtml = '';
   if (isSearch) {
-    gradStart = '#ffffff';
-    gradEnd = '#3b82f6';
-    glowHtml = `<div class="absolute -inset-2.5 rounded-full bg-blue-500/20 opacity-75 blur-md animate-pulse"></div>`;
-    innerHtml = `<span class="text-sm font-bold text-blue-600">📌</span>`;
-  } else if (isTravelHistory) {
-    gradStart = '#06b6d4'; 
-    gradEnd = '#0891b2';   
-    innerHtml = `<span class="text-[15px] font-black text-white" style="text-shadow: 0 1px 2px rgba(0,0,0,0.6);">✓</span>`;
-  } else if (isVisited) {
-    const fav = isFavorite || category === 'favorite' || markerType === 'favorite';
-    if (fav) {
-      gradStart = '#fbbf24'; 
-      gradEnd = '#d97706';   
-      innerHtml = `<span class="text-[15px] font-black text-white" style="text-shadow: 0 1px 2px rgba(0,0,0,0.6);">✓</span>`;
-    } else {
-      gradStart = '#10b981'; 
-      gradEnd = '#047857';   
-      innerHtml = `<span class="text-[15px] font-black text-white" style="text-shadow: 0 1px 2px rgba(0,0,0,0.6);">✓</span>`;
-    }
-  } else {
-    const actualCat = category || markerType || 'custom';
-    const ICON_EMOJIS: Record<string, string> = {
-      food: '🍔',
-      fuel: '⛽',
-      petrol: '⛽',
-      hotel: '🏨',
-      stay: '⛺',
-      landmark: '📸',
-      attraction: '📸',
-      favorite: '⭐',
-      emergency: '🚨',
-      note: '📝',
-      custom: '📍'
-    };
-    innerHtml = ICON_EMOJIS[actualCat] || '📍';
-
-    if (actualCat === 'hotel') {
-      gradStart = '#818cf8'; 
-      gradEnd = '#4f46e5';   
-    } else if (actualCat === 'fuel' || actualCat === 'petrol') {
-      gradStart = '#fbbf24'; 
-      gradEnd = '#d97706';   
-    } else if (actualCat === 'food') {
-      gradStart = '#34d399'; 
-      gradEnd = '#059669';   
-    } else if (actualCat === 'attraction') {
-      gradStart = '#c084fc'; 
-      gradEnd = '#7e22ce';   
-    } else if (actualCat === 'favorite') {
-      gradStart = '#fbbf24'; 
-      gradEnd = '#ca8a04';   
-    } else if (actualCat === 'emergency') {
-      gradStart = '#f87171'; 
-      gradEnd = '#dc2626';   
-    } else {
-      gradStart = '#fb923c'; 
-      gradEnd = '#ea580c';   
-    }
+    glowHtml = `<div class="absolute -inset-2.5 rounded-full bg-blue-500/25 opacity-75 blur-md animate-pulse"></div>`;
   }
 
   const animationClass = isSearch || (!isVisited && className.includes('temp')) ? 'animate-bounce' : 'animate-fade-in';
+  
   const labelHtml = title ? `
-    <div class="mt-1 bg-slate-900/95 text-[10px] text-white px-2 py-0.5 rounded border border-white/5 whitespace-nowrap font-sans font-semibold shadow-md leading-tight">
+    <div class="mt-1 bg-white/95 text-[10px] text-slate-800 px-2 py-0.5 rounded border border-black/5 whitespace-nowrap font-sans font-semibold shadow-md leading-tight">
       ${title.length > 20 ? title.substring(0, 18) + '...' : title}
     </div>
   ` : '';
@@ -100,17 +124,17 @@ const getMarkerSvgHtml = (className: string, options: {
     <div class="relative flex flex-col items-center select-none ${animationClass}" style="transform: translateY(-8px);">
       ${glowHtml}
       <div class="relative w-9 h-11 flex flex-col items-center">
-        <svg width="36" height="44" viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-9 h-11 filter drop-shadow-[0_4px_5px_rgba(0,0,0,0.45)]">
+        <svg width="36" height="44" viewBox="0 0 36 44" fill="none" xmlns="http://www.w3.org/2000/svg" class="w-9 h-11 filter drop-shadow-[0_4px_5px_rgba(0,0,0,0.35)]">
           <defs>
             <linearGradient id="svg-grad-${safeGradId}" x1="0" y1="0" x2="36" y2="44" gradientUnits="userSpaceOnUse">
               <stop offset="0%" stop-color="${gradStart}"/>
               <stop offset="100%" stop-color="${gradEnd}"/>
             </linearGradient>
           </defs>
-          <path d="M18 0C8.05888 0 0 8.05888 0 18C0 27.6 11.25 40.5 16.5 43.125C17.4375 43.5938 18.5625 43.5938 19.5 43.125C24.75 40.5 36 27.6 36 18C36 8.05888 27.9411 0 18 0Z" fill="url(#svg-grad-${safeGradId})"/>
-          <circle cx="18" cy="18" r="13" fill="#030712"/>
+          <path d="${svgPathD}" fill="url(#svg-grad-${safeGradId})"/>
+          <circle cx="18" cy="15" r="9" fill="${innerCircleFill}"/>
         </svg>
-        <div class="absolute top-[4px] left-[5px] w-7 h-7 flex items-center justify-center text-sm z-10 leading-none">
+        <div class="absolute top-[5px] left-[5px] w-7.5 h-5 flex items-center justify-center text-sm z-10 leading-none">
           ${innerHtml}
         </div>
       </div>
@@ -129,7 +153,8 @@ export const MapView: React.FC<MapViewProps> = ({
     userLocation, setUserLocation, activeTripId, setActiveTripId,
     savedMarkers, createSavedMarker, deleteSavedMarker, updateSavedMarker, addEventToTrip,
     usersList, startDirectChat, setActiveChatId, setActivePage,
-    tripExpenses, tripMemberSettings, updateTripMemberSettings, notifications
+    tripExpenses, tripMemberSettings, updateTripMemberSettings, notifications,
+    updateTrip, mapPrefill, setMapPrefill
   } = useAppState();
 
   const mapContainerRef = useRef<HTMLDivElement>(null);
@@ -146,6 +171,29 @@ export const MapView: React.FC<MapViewProps> = ({
   const [mapStyle, setMapStyle] = useState<'streets' | 'topo'>('streets');
   const [locLoading, setLocLoading] = useState(false);
   const [suggestions, setSuggestions] = useState<string[]>([]);
+
+  // Unified popup state management
+  const [selectedSavedMarker, setSelectedSavedMarker] = useState<any | null>(null);
+  const [isEditingSelectedMarker, setIsEditingSelectedMarker] = useState(false);
+  const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
+  const [newTitle, setNewTitle] = useState('');
+  const [newDescription, setNewDescription] = useState('');
+
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editMarkerType, setEditMarkerType] = useState<string>('place');
+
+  // Popup coordinates tracking overlay
+  const [popupCoords, setPopupCoords] = useState<{ x: number; y: number } | null>(null);
+
+  // Dynamic references for event handlers
+  const activeTripIdRef = useRef(activeTripId);
+  const tempMarkerRef = useRef<any>(null);
+  const selectedSavedMarkerRef = useRef<any>(null);
+
+  useEffect(() => {
+    activeTripIdRef.current = activeTripId;
+  }, [activeTripId]);
 
   // Startup Location Permissions & Loading status
   const [locationStatus, setLocationStatus] = useState<'fetching' | 'granted' | 'denied'>('fetching');
@@ -185,6 +233,9 @@ export const MapView: React.FC<MapViewProps> = ({
   const [showFriends, setShowFriends] = useState(true);
   const [showTripMembers, setShowTripMembers] = useState(true);
   const [showSavedPlaces, setShowSavedPlaces] = useState(true);
+  const [showSavedPlacesFilter, setShowSavedPlacesFilter] = useState(true);
+  const [showTraveledFilter, setShowTraveledFilter] = useState(true);
+  const [showWantToGoFilter, setShowWantToGoFilter] = useState(true);
   const [showCheckpoints, setShowCheckpoints] = useState(true);
   const [showExpenses, setShowExpenses] = useState(true);
   const [showRoute, setShowRoute] = useState(true);
@@ -287,6 +338,62 @@ export const MapView: React.FC<MapViewProps> = ({
     linkToTrip?: boolean;
   } | null>(null);
 
+  useEffect(() => {
+    tempMarkerRef.current = tempMarker;
+    if (tempMarker) {
+      setNewTitle(tempMarker.title || '');
+      setNewDescription(tempMarker.description || '');
+      setSelectedSavedMarker(null);
+      setIsEditingSelectedMarker(false);
+    }
+  }, [tempMarker]);
+
+  useEffect(() => {
+    selectedSavedMarkerRef.current = selectedSavedMarker;
+    setIsConfirmingDelete(false); // Reset delete confirmation on selected marker change
+    if (selectedSavedMarker) {
+      setEditTitle(selectedSavedMarker.title || selectedSavedMarker.name || '');
+      setEditDescription(selectedSavedMarker.description || '');
+      setEditMarkerType(selectedSavedMarker.markerType || selectedSavedMarker.category || 'place');
+      setTempMarker(null);
+    }
+  }, [selectedSavedMarker]);
+
+  const updatePopupCoords = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    let latlng: { lat: number; lng: number } | null = null;
+    if (tempMarker) {
+      latlng = { lat: tempMarker.lat, lng: tempMarker.lng };
+    } else if (selectedSavedMarker) {
+      latlng = { lat: selectedSavedMarker.lat, lng: selectedSavedMarker.lng };
+    }
+    if (latlng) {
+      const point = map.latLngToContainerPoint([latlng.lat, latlng.lng]);
+      setPopupCoords({ x: point.x, y: point.y });
+    } else {
+      setPopupCoords(null);
+    }
+  }, [tempMarker, selectedSavedMarker]);
+
+  useEffect(() => {
+    updatePopupCoords();
+  }, [tempMarker, selectedSavedMarker, updatePopupCoords]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const handleMapEvent = () => {
+      updatePopupCoords();
+    };
+
+    map.on('move zoom viewreset drag fontchange resize', handleMapEvent);
+    return () => {
+      map.off('move zoom viewreset drag fontchange resize', handleMapEvent);
+    };
+  }, [updatePopupCoords]);
+
   const [saveOption, setSaveOption] = useState<'place' | 'favorite' | 'traveled' | 'trip'>('place');
   const [isSavingFlow, setIsSavingFlow] = useState(false);
 
@@ -363,10 +470,12 @@ export const MapView: React.FC<MapViewProps> = ({
 
   // Build Leaflet Map Canvas
   useEffect(() => {
-    if (locationStatus !== 'granted' || !userLocation || !mapContainerRef.current) return;
+    if (locationStatus !== 'granted' || !mapContainerRef.current) return;
     if (mapRef.current) return;
 
-    const startCenter: [number, number] = [userLocation.lat, userLocation.lng];
+    const centerLat = userLocation?.lat ?? 11.4102;
+    const centerLng = userLocation?.lng ?? 76.6950;
+    const startCenter: [number, number] = [centerLat, centerLng];
 
     const map = L.map(mapContainerRef.current, {
       center: startCenter,
@@ -387,17 +496,29 @@ export const MapView: React.FC<MapViewProps> = ({
 
     // Click/Tap on Map registers a sharp temporary traveler Pin
     map.on('click', (event: L.LeafletMouseEvent) => {
+      // 1. Single Popup / Clicking empty map closes popup rule:
+      if (tempMarkerRef.current || selectedSavedMarkerRef.current) {
+        setTempMarker(null);
+        setSelectedSavedMarker(null);
+        setIsEditingSelectedMarker(false);
+        return;
+      }
+
+      // 2. Otherwise register a new temporary location pin
       const { lat, lng } = event.latlng;
       setTempMarker({
         lat,
         lng,
-        title: '',
+        title: 'Custom Location',
         markerType: 'custom',
-        description: '',
+        description: `${lat.toFixed(5)}°N, ${lng.toFixed(5)}°E`,
         isVisited: false,
         photo: '',
-        linkToTrip: !!activeTripId
+        linkToTrip: !!activeTripIdRef.current
       });
+      setSelectedSavedMarker(null);
+      setIsEditingSelectedMarker(false);
+      map.panTo([lat, lng]); // Smooth pan on click!
     });
 
     return () => {
@@ -438,7 +559,7 @@ export const MapView: React.FC<MapViewProps> = ({
         mapRef.current = null;
       }
     };
-  }, [locationStatus, userLocation]);
+  }, [locationStatus]);
 
   // Handle Layer styles reload
   useEffect(() => {
@@ -748,6 +869,58 @@ export const MapView: React.FC<MapViewProps> = ({
       return;
     }
 
+    // Draw Trip's Places (planned, visited, active)
+    const activeTrip = trips.find(t => t.id === activeTripId && !t.isDeleted);
+    if (activeTrip && activeTrip.places) {
+      activeTrip.places.forEach(place => {
+        // Classify the style depending on status
+        let mType = 'want_to_go';
+        let titleSuffix = 'Planned Place';
+        if (place.status === 'visited') {
+          mType = 'traveled';
+          titleSuffix = '✓ Visited Place';
+        } else if (place.status === 'active') {
+          mType = 'personal'; // personal is blue/pulsing pin
+          titleSuffix = '📍 ACTIVE DESTINATION';
+        }
+
+        const isSearchActive = place.status === 'active'; // adds nice pulse/glow effect
+        const divHtml = getMarkerSvgHtml(`trip-place-${place.id}`, {
+          markerType: mType,
+          title: place.status === 'active' ? `${place.title} (ACTIVE)` : place.title,
+          isSearch: isSearchActive
+        });
+
+        const icon = L.divIcon({
+          html: divHtml,
+          className: 'custom-saved-marker',
+          iconSize: [36, 44],
+          iconAnchor: [18, 44],
+          popupAnchor: [0, -42]
+        });
+
+        const marker = L.marker([place.coords.lat, place.coords.lng], { icon }).addTo(map);
+        
+        let displayStatusColor = 'text-purple-600 bg-purple-50';
+        if (place.status === 'visited') {
+          displayStatusColor = 'text-emerald-600 bg-emerald-50';
+        } else if (place.status === 'active') {
+          displayStatusColor = 'text-white bg-blue-600 animate-pulse';
+        }
+
+        marker.bindPopup(`
+          <div class="text-slate-900 font-sans p-1 min-w-[160px] leading-normal">
+            <span class="inline-block text-[9px] uppercase tracking-wider font-extrabold px-1.5 py-0.5 rounded ${displayStatusColor} font-mono">${titleSuffix}</span>
+            <h4 class="font-extrabold text-xs text-slate-900 mt-1.5 leading-snug">${place.title}</h4>
+            <p class="text-[10px] text-slate-500 mt-1 leading-relaxed">${place.description || "Trip Workspace Location."}</p>
+            ${place.visitedAt ? `<p class="text-[9px] text-emerald-600 mt-1 font-mono font-bold">Completed: ${new Date(place.visitedAt).toLocaleString()}</p>` : ''}
+          </div>
+        `);
+        
+        visitedMarkersRef.current.push(marker);
+      });
+    }
+
     const activeTripEvents = tripEvents.filter(ev => ev.tripId === activeTripId && ev.coords && !ev.isDeleted);
     const tripEvsCoords = activeTripEvents.map(ev => ev.coords as { lat: number; lng: number });
 
@@ -925,124 +1098,63 @@ export const MapView: React.FC<MapViewProps> = ({
     const map = mapRef.current;
     if (!map) return;
 
-    if (!showSavedPlaces) {
-      Object.values(savedMarkersRef.current).forEach((marker: any) => {
-        safeRemoveMarker(map, marker);
-      });
-      savedMarkersRef.current = {};
-      return;
-    }
+    // Clean up all existing saved markers first before redrawing
+    Object.values(savedMarkersRef.current).forEach((marker: any) => {
+      safeRemoveMarker(map, marker);
+    });
+    savedMarkersRef.current = {};
 
-    const ICON_EMOJIS: Record<string, string> = {
-      food: '🍔',
-      fuel: '⛽',
-      hotel: '🏨',
-      stay: '⛺',
-      landmark: '📷',
-      custom: '📍'
-    };
+    if (!showSavedPlaces) return;
 
-    const currentSavedMarkers = savedMarkers.filter(sm => !sm.isDeleted && (!activeTripId || !sm.tripId || sm.tripId === activeTripId));
-    const incomingIds = new Set(currentSavedMarkers.map(sm => sm.id));
+    const currentSavedMarkers = savedMarkers.filter(sm => {
+      if (sm.isDeleted) return false;
+      if (activeTripId && sm.tripId && sm.tripId !== activeTripId) return false;
 
-    (Object.entries(savedMarkersRef.current) as [string, L.Marker][]).forEach(([id, marker]) => {
-      if (!incomingIds.has(id)) {
-        safeRemoveMarker(map, marker);
-        delete savedMarkersRef.current[id];
-      }
+      // Classify marker status for filtering
+      const isTraveled = sm.isVisited || sm.markerType === 'traveled';
+      const isWantToGo = sm.markerType === 'want_to_go';
+      const isSaved = !isTraveled && !isWantToGo;
+
+      if (isTraveled && !showTraveledFilter) return false;
+      if (isWantToGo && !showWantToGoFilter) return false;
+      if (isSaved && !showSavedPlacesFilter) return false;
+
+      return true;
     });
 
     currentSavedMarkers.forEach(sm => {
-      const existingMarker = savedMarkersRef.current[sm.id];
       const position: [number, number] = [sm.lat, sm.lng];
+      const safeMarkerClass = `saved-${sm.id.replace(/[^a-zA-Z0-9-]/g, '_')}`;
+      const divHtml = getMarkerSvgHtml(safeMarkerClass, {
+        isVisited: sm.isVisited,
+        isFavorite: sm.category === 'favorite' || sm.markerType === 'favorite',
+        category: sm.category,
+        markerType: sm.markerType,
+        title: sm.title
+      });
 
-      if (existingMarker) {
-        const currentLatLng = existingMarker.getLatLng();
-        if (currentLatLng.lat !== sm.lat || currentLatLng.lng !== sm.lng) {
-          existingMarker.setLatLng(position);
-        }
-      } else {
-        const safeMarkerClass = `saved-${sm.id.replace(/[^a-zA-Z0-9-]/g, '_')}`;
-        const divHtml = getMarkerSvgHtml(safeMarkerClass, {
-          isVisited: sm.isVisited,
-          isFavorite: sm.category === 'favorite' || sm.markerType === 'favorite',
-          category: sm.category,
-          markerType: sm.markerType,
-          title: sm.title
-        });
+      const icon = L.divIcon({
+        html: divHtml,
+        className: 'custom-saved-marker',
+        iconSize: [36, 44],
+        iconAnchor: [18, 44],
+        popupAnchor: [0, -42]
+      });
 
-        const icon = L.divIcon({
-          html: divHtml,
-          className: 'custom-saved-marker',
-          iconSize: [36, 44],
-          iconAnchor: [18, 44],
-          popupAnchor: [0, -42]
-        });
+      const m = L.marker(position, { icon }).addTo(map);
+      
+      m.on('click', (e) => {
+        setSelectedSavedMarker(sm);
+        setTempMarker(null);
+        setIsEditingSelectedMarker(false);
+        map.panTo(position); // Smoothly center map to selected saved pin
+        L.DomEvent.stopPropagation(e);
+      });
 
-        const m = L.marker(position, { icon }).addTo(map);
-        
-        m.bindPopup(`
-          <div class="text-slate-900 font-sans p-1 min-w-[140px] leading-tight">
-            <span class="text-[9px] uppercase tracking-wider font-bold text-orange-500 font-mono">${sm.category} marker</span>
-            <h4 class="font-bold text-xs mt-0.5">${sm.title}</h4>
-            <p class="text-[10px] text-slate-500 mt-1 leading-relaxed">${sm.description || "Saved waypoint pin."}</p>
-            <div class="mt-2.5 flex flex-col space-y-1.5 pt-2 border-t border-slate-100 font-semibold font-sans">
-              <button id="btn-popup-del-${sm.id}" class="text-[10.5px] text-rose-500 hover:underline text-left cursor-pointer flex items-center space-x-1.5 font-sans" data-confirm="false">
-                <span>🗑️</span> <span id="btn-text-del-${sm.id}">Trash Marker</span>
-              </button>
-              <button id="btn-popup-link-${sm.id}" class="text-[10.5px] text-orange-600 hover:underline text-left cursor-pointer flex items-center space-x-1.5 font-sans"><span>🔗</span> <span>Link to Active Journey</span></button>
-            </div>
-          </div>
-        `);
-
-        m.on('popupopen', () => {
-          setTempMarker(null);
-          setActivePopupId(sm.id);
-          const delBtn = document.getElementById(`btn-popup-del-${sm.id}`);
-          const linkBtn = document.getElementById(`btn-popup-link-${sm.id}`);
-          
-          if (delBtn) {
-            delBtn.onclick = () => {
-              const textSpan = document.getElementById(`btn-text-del-${sm.id}`);
-              const isConfirming = delBtn.getAttribute('data-confirm') === 'true';
-              if (isConfirming) {
-                m.closePopup();
-                deleteSavedMarker(sm.id, true);
-              } else {
-                delBtn.setAttribute('data-confirm', 'true');
-                if (textSpan) {
-                  textSpan.innerText = 'Confirm Delete?';
-                  textSpan.className = 'text-rose-600 font-extrabold animate-pulse';
-                }
-              }
-            };
-          }
-
-          if (linkBtn) {
-            linkBtn.onclick = () => {
-              if (!activeTripId) {
-                alert("Please activate a trip in Journeys View first to add stops!");
-                return;
-              }
-              m.closePopup();
-              addEventToTrip({
-                tripId: activeTripId,
-                title: sm.title,
-                type: sm.category === 'hotel' ? 'hotel' : sm.category === 'fuel' ? 'petrol' : sm.category === 'food' ? 'food' : 'custom',
-                timestamp: new Date().toISOString(),
-                notes: sm.description,
-                coords: { lat: sm.lat, lng: sm.lng }
-              });
-              alert(`Stop "${sm.title}" mapped into current active journey!`);
-            };
-          }
-        });
-
-        savedMarkersRef.current[sm.id] = m;
-      }
+      savedMarkersRef.current[sm.id] = m;
     });
 
-  }, [savedMarkers, activeTripId, showSavedPlaces]);
+  }, [savedMarkers, activeTripId, showSavedPlaces, showSavedPlacesFilter, showTraveledFilter, showWantToGoFilter]);
 
   const drawRoute = (targetCoords: { lat: number, lng: number }) => {
     const map = mapRef.current;
@@ -1082,13 +1194,13 @@ export const MapView: React.FC<MapViewProps> = ({
     }
 
     if (tempMarker) {
-      const isSearch = tempMarker.title !== '';
-      const safeTempClass = `temp-${isSearch ? 'search' : 'tap'}`;
+      const isCustomLocation = tempMarker.title === 'Custom Location';
+      const safeTempClass = `temp-${isCustomLocation ? 'tap' : 'search'}`;
       const pinHtml = getMarkerSvgHtml(safeTempClass, {
-        isSearch: isSearch,
+        isSearch: !isCustomLocation,
         category: tempMarker.markerType,
         markerType: tempMarker.markerType,
-        title: isSearch ? '' : 'New Waypoint'
+        title: isCustomLocation ? 'Custom Location' : ''
       });
 
       const icon = L.divIcon({
@@ -1100,110 +1212,15 @@ export const MapView: React.FC<MapViewProps> = ({
       });
 
       const m = L.marker([tempMarker.lat, tempMarker.lng], { icon }).addTo(map);
+      
+      m.on('click', (e) => {
+        map.panTo([tempMarker.lat, tempMarker.lng]);
+        L.DomEvent.stopPropagation(e);
+      });
+
       tempMarkerObjRef.current = m;
 
-      // Unify popup bindings
-      if (isSearch) {
-        // No Leaflet popup for search results - they open the gorgeous glassmorphism Bottom Sheet!
-        setActivePopupId('search-target');
-      } else {
-        // Map Tap Interactive Popup Form
-        m.bindPopup(`
-          <div class="text-slate-950 font-sans p-2.5 min-w-[200px] leading-snug">
-            <div class="pb-1.5 mb-2 border-b border-slate-100 flex items-center justify-between">
-              <strong class="text-xs text-slate-800">📌 Draw Custom Waypoint</strong>
-            </div>
-            <div class="space-y-2">
-              <div>
-                <label class="block text-[9px] uppercase tracking-wider text-slate-400 font-bold mb-0.5">Title</label>
-                <input id="pop-temp-title" type="text" class="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-800 outline-none focus:border-orange-500" placeholder="Spot name..." />
-              </div>
-              <div class="grid grid-cols-2 gap-1.5">
-                <div>
-                  <label class="block text-[9px] uppercase tracking-wider text-slate-400 font-bold mb-0.5">Type</label>
-                  <select id="pop-temp-type" class="w-full rounded border border-slate-200 px-1 py-1 text-xs text-slate-800 outline-none focus:border-orange-500">
-                    <option value="place">📍 Place</option>
-                    <option value="food">🍔 Food</option>
-                    <option value="petrol">⛽ Petrol</option>
-                    <option value="hotel">🏨 Hotel</option>
-                    <option value="attraction">📸 Attraction</option>
-                    <option value="note">📝 Note</option>
-                    <option value="favorite">⭐ Favorite</option>
-                    <option value="emergency">🚨 Emergency</option>
-                  </select>
-                </div>
-                <div>
-                  <label class="block text-[9px] uppercase tracking-wider text-slate-400 font-bold mb-0.5">Visited?</label>
-                  <div class="flex items-center h-[26px]">
-                    <input id="pop-temp-visited" type="checkbox" class="h-3.5 w-3.5 rounded border-slate-300 text-orange-500 bg-slate-100 cursor-pointer" />
-                    <span class="text-[10px] text-slate-600 ml-1 font-semibold select-none">Yes</span>
-                  </div>
-                </div>
-              </div>
-              <div>
-                <label class="block text-[9px] uppercase tracking-wider text-slate-400 font-bold mb-0.5">Description</label>
-                <textarea id="pop-temp-desc" class="w-full rounded border border-slate-200 px-2 py-1 text-xs text-slate-800 outline-none focus:border-orange-500 resize-none" rows="1" placeholder="Details..."></textarea>
-              </div>
-              <div class="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100 mt-1">
-                <button id="pop-temp-btn-save" class="bg-orange-500 hover:bg-orange-600 text-white rounded py-1 px-2 text-center text-xs font-black cursor-pointer">Save</button>
-                <button id="pop-temp-btn-cancel" class="border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 rounded py-1 px-2 text-center text-xs font-bold cursor-pointer">Cancel</button>
-              </div>
-            </div>
-          </div>
-        `, { closeOnClick: false, autoClose: false });
-
-        m.on('popupopen', () => {
-          const saveBtn = document.getElementById('pop-temp-btn-save');
-          const cancelBtn = document.getElementById('pop-temp-btn-cancel');
-
-          if (saveBtn) {
-            saveBtn.onclick = () => {
-              const titleInput = document.getElementById('pop-temp-title') as HTMLInputElement;
-              const typeSelect = document.getElementById('pop-temp-type') as HTMLSelectElement;
-              const visitedCheck = document.getElementById('pop-temp-visited') as HTMLInputElement;
-              const descInput = document.getElementById('pop-temp-desc') as HTMLTextAreaElement;
-
-              const titleValue = titleInput?.value.trim() || 'Custom Waypoint';
-              const typeValue = typeSelect?.value || 'custom';
-              const isVisitedValue = visitedCheck?.checked || false;
-              const descValue = descInput?.value.trim() || '';
-
-              createSavedMarker({
-                title: titleValue,
-                name: titleValue,
-                description: descValue,
-                lat: tempMarker.lat,
-                lng: tempMarker.lng,
-                markerType: typeValue as any,
-                category: typeValue === 'petrol' ? 'fuel' : typeValue === 'hotel' ? 'hotel' : typeValue === 'food' ? 'food' : 'custom',
-                isVisited: isVisitedValue,
-                tripId: activeTripId || undefined
-              });
-
-              alert(`"${titleValue}" successfully saved!`);
-              m.closePopup();
-              setTempMarker(null);
-            };
-          }
-
-          if (cancelBtn) {
-            cancelBtn.onclick = () => {
-              m.closePopup();
-              setTempMarker(null);
-            };
-          }
-        });
-
-        m.openPopup();
-        setActivePopupId('map-tap-target');
-      }
-
-      m.on('popupclose', () => {
-        setTimeout(() => {
-          setTempMarker(null);
-          setActivePopupId(null);
-        }, 0);
-      });
+      setActivePopupId('search-target');
     }
   }, [tempMarker]);
 
@@ -1608,8 +1625,42 @@ export const MapView: React.FC<MapViewProps> = ({
                         checked={showSavedPlaces}
                         onChange={e => setShowSavedPlaces(e.target.checked)}
                       />
-                      <span className="text-[11px] font-medium text-slate-200">Saved Waypoints</span>
+                      <span className="text-[11px] font-bold text-slate-100 flex items-center space-x-1"><span>📍</span> <span>Saved Waypoints</span></span>
                     </label>
+
+                    {showSavedPlaces && (
+                      <div className="pl-4 ml-1.5 border-l border-white/10 space-y-1 my-1">
+                        <label className="flex items-center space-x-2 py-0.5 hover:bg-white/5 px-1.5 rounded cursor-pointer transition-colors">
+                          <input
+                            type="checkbox"
+                            className="rounded border-white/10 text-blue-500 focus:ring-0 opacity-80 cursor-pointer h-3 w-3"
+                            checked={showSavedPlacesFilter}
+                            onChange={e => setShowSavedPlacesFilter(e.target.checked)}
+                          />
+                          <span className="text-[10px] font-medium text-slate-300 flex items-center space-x-1"><span>📍</span> <span>Saved Places</span></span>
+                        </label>
+
+                        <label className="flex items-center space-x-2 py-0.5 hover:bg-white/5 px-1.5 rounded cursor-pointer transition-colors">
+                          <input
+                            type="checkbox"
+                            className="rounded border-white/10 text-emerald-500 focus:ring-0 opacity-80 cursor-pointer h-3 w-3"
+                            checked={showTraveledFilter}
+                            onChange={e => setShowTraveledFilter(e.target.checked)}
+                          />
+                          <span className="text-[10px] font-medium text-slate-300 flex items-center space-x-1"><span>✓</span> <span>Traveled Places</span></span>
+                        </label>
+
+                        <label className="flex items-center space-x-2 py-0.5 hover:bg-white/5 px-1.5 rounded cursor-pointer transition-colors">
+                          <input
+                            type="checkbox"
+                            className="rounded border-white/10 text-purple-500 focus:ring-0 opacity-80 cursor-pointer h-3 w-3"
+                            checked={showWantToGoFilter}
+                            onChange={e => setShowWantToGoFilter(e.target.checked)}
+                          />
+                          <span className="text-[10px] font-medium text-slate-300 flex items-center space-x-1"><span>🎯</span> <span>Want To Go Places</span></span>
+                        </label>
+                      </div>
+                    )}
 
                     {activeTripId && (
                       <label className="flex items-center space-x-2.5 py-1 hover:bg-white/5 px-1.5 rounded cursor-pointer transition-colors">
@@ -1895,7 +1946,7 @@ export const MapView: React.FC<MapViewProps> = ({
           )}
 
           {/* Bottom overlay launcher HUD bar */}
-          {!hubDismissed && (
+          {!hubDismissed && !tempMarker && !selectedSavedMarker && (
             <div className="absolute bottom-6 left-1/2 -translate-x-1/2 z-[999] w-full max-w-sm px-4">
               <div className="flex items-center justify-between rounded-2xl border border-white/10 bg-black/60 p-3 shadow-2xl backdrop-blur-xl">
                 <div className="flex items-center space-x-3.5 pr-4 pl-1">
@@ -1936,236 +1987,428 @@ export const MapView: React.FC<MapViewProps> = ({
         </>
       )}
 
-      {/* 4. SEARCH BOTTOM SHEET (Modern Popup Flow) */}
-      {tempMarker && tempMarker.title !== '' && (
+      {/* 4. UNIFIED MARKER POPUP PANEL (White / Frosted Glass Theme, Mobile Responsive, One Popup Only) */}
+      {(tempMarker || selectedSavedMarker) && popupCoords && (
         <div 
-          id="search-bottom-sheet" 
-          className="absolute bottom-6 left-1/2 -translate-x-1/2 z-[1000] w-full max-w-[480px] p-4 select-none animate-fade-in"
+          id="unified-marker-popup" 
+          className="absolute z-[1000] w-[280px] max-w-[280px] select-none animate-fade-in pointer-events-auto"
+          style={{
+            left: `${popupCoords.x}px`,
+            top: `${popupCoords.y - 12}px`, // position above the marker pin
+            transform: 'translate(-50%, -100%)', // align bottom-center of card to marker point
+          }}
         >
-          <div className="rounded-3xl border border-white/10 bg-[#090d16]/95 p-5 shadow-[0_20px_50px_rgba(0,0,0,0.7)] backdrop-blur-2xl text-slate-100 relative overflow-hidden">
-            {/* Ambient Background Glow */}
-            <div className="absolute -right-20 -top-20 h-40 w-40 rounded-full bg-blue-500/10 blur-3xl"></div>
-            <div className="absolute -left-20 -bottom-20 h-40 w-40 rounded-full bg-orange-500/5 blur-3xl"></div>
+          <div className="rounded-2xl border border-white/60 bg-white/95 backdrop-blur-md p-3.5 shadow-[0_10px_25px_rgba(0,0,0,0.15)] text-slate-800 relative overflow-visible transition-all duration-200">
+            {/* Tiny Arrow Tip at Bottom Center */}
+            <div className="absolute bottom-[-5px] left-1/2 -translate-x-1/2 rotate-45 w-2.5 h-2.5 bg-white border-b border-r border-white/60 z-10 shadow-sm"></div>
 
-            {/* Top Drag/Dismiss Handle */}
-            <div 
+            {/* Top Close Button */}
+            <button 
+              id="btn-popup-close"
               onClick={() => {
                 setTempMarker(null);
-                setIsSavingFlow(false);
+                setSelectedSavedMarker(null);
+                setIsEditingSelectedMarker(false);
               }}
-              className="w-12 h-1 bg-white/20 rounded-full mx-auto mb-4 cursor-pointer hover:bg-white/45 transition-colors"
+              className="absolute top-2.5 right-2.5 rounded-full bg-slate-100/80 hover:bg-slate-200 p-1 text-slate-400 hover:text-slate-700 transition-colors cursor-pointer"
               title="Close panel"
-            ></div>
+            >
+              <X className="h-3 w-3" />
+            </button>
 
-            {/* Main Info Header */}
-            <div className="flex items-start justify-between">
-              <div className="space-y-1 pr-6">
-                <div className="flex items-center space-x-2">
-                  <span className="text-base">📍</span>
-                  <span className="text-[10px] tracking-wider uppercase font-extrabold text-blue-400 font-mono">Geocoded Location</span>
+            {tempMarker ? (
+              /* =========================================================================
+                 CREATION MODE
+                 ========================================================================= */
+              <div className="space-y-3 font-sans">
+                <div className="flex items-center space-x-1.5 text-slate-700 pb-1 border-b border-slate-100">
+                  <span className="text-sm">📍</span>
+                  <h3 className="text-xs font-black text-slate-900">New Place</h3>
                 </div>
-                <h3 className="text-base font-black text-white leading-tight tracking-tight mt-0.5">
-                  {tempMarker.title}
-                </h3>
-                <p className="text-xs text-slate-400 leading-normal font-sans line-clamp-2 mt-1">
-                  {tempMarker.description}
-                </p>
-                <div className="flex items-center space-x-1 mt-1 text-[11px] text-amber-400">
-                  <span>⭐⭐⭐⭐⭐</span>
-                  <span className="text-slate-500 font-mono ml-1 font-bold">4.9 (Highly Recommended)</span>
-                </div>
-              </div>
 
-              {/* Close Button */}
-              <button 
-                onClick={() => {
-                  setTempMarker(null);
-                  setIsSavingFlow(false);
-                }}
-                className="rounded-full bg-white/5 border border-white/10 hover:bg-white/10 p-1.5 text-slate-400 hover:text-white cursor-pointer transition-colors"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {/* Inline Sub-flow: Save Place Option selector */}
-            {isSavingFlow ? (
-              <div className="mt-5 pt-4 border-t border-white/5 space-y-4 animate-fade-in">
-                <div className="flex items-center justify-between">
-                  <h4 className="text-xs font-black uppercase text-slate-300 tracking-wider">Save Options</h4>
-                  <button 
-                    onClick={() => setIsSavingFlow(false)} 
-                    className="text-xs text-slate-400 hover:text-white hover:underline transition-all cursor-pointer font-semibold"
-                  >
-                    Back
-                  </button>
+                <div className="space-y-2 text-[11px]">
+                  <div>
+                    <label className="block text-[8px] uppercase tracking-wider text-slate-400 font-bold mb-0.5 animate-pulse-once">Title</label>
+                    <input 
+                      id="input-create-title"
+                      type="text" 
+                      value={newTitle}
+                      onChange={(e) => setNewTitle(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-all font-sans"
+                      placeholder="Enter Place Name"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[8px] uppercase tracking-wider text-slate-400 font-bold mb-0.5 animate-pulse-once">Description</label>
+                    <textarea 
+                      id="input-create-desc"
+                      value={newDescription}
+                      onChange={(e) => setNewDescription(e.target.value)}
+                      className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-all font-sans resize-none"
+                      rows={2}
+                      placeholder="Enter Notes"
+                    ></textarea>
+                  </div>
                 </div>
-                
-                <div className="grid grid-cols-2 gap-2 text-xs">
-                  <button 
+
+                {/* Grid of Action Buttons as defined in requested Wireframe list */}
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  {/* ⭐ Save Place */}
+                  <button
+                    id="btn-popup-save-place"
                     onClick={() => {
+                      const finalTitle = newTitle.trim() || 'Saved Place';
                       createSavedMarker({
-                        title: tempMarker.title,
-                        name: tempMarker.title,
-                        description: tempMarker.description || '',
+                        title: finalTitle,
+                        name: finalTitle,
+                        description: newDescription.trim() || '',
                         lat: tempMarker.lat,
                         lng: tempMarker.lng,
                         markerType: 'place',
-                        category: 'custom',
+                        category: 'place',
                         isVisited: false,
                         tripId: activeTripId || undefined
                       });
-                      alert(`"${tempMarker.title}" successfully saved as a Personal Place!`);
+
+                      if (activeTripId) {
+                        const activeTrip = trips.find(t => t.id === activeTripId && !t.isDeleted);
+                        if (activeTrip) {
+                          const currentPlaces = activeTrip.places || [];
+                          const placeExists = currentPlaces.some(p => p.title === finalTitle);
+                          if (!placeExists) {
+                            const newPlace: TripPlace = {
+                              id: `place_${Date.now()}`,
+                              tripId: activeTrip.id,
+                              title: finalTitle,
+                              description: newDescription.trim() || '',
+                              coords: { lat: tempMarker.lat, lng: tempMarker.lng },
+                              status: 'planned'
+                            };
+                            updateTrip(activeTrip.id, { places: [...currentPlaces, newPlace] });
+                          }
+                        }
+                      }
+
                       setTempMarker(null);
-                      setIsSavingFlow(false);
                     }}
-                    className="flex flex-col items-start p-3 rounded-2xl bg-white/5 hover:bg-blue-600/10 hover:border-blue-500/30 text-left border border-white/10 text-slate-200 transition-all cursor-pointer active:scale-[0.98]"
+                    className="flex flex-col items-center justify-center py-1.5 px-2 rounded-xl border border-blue-100 bg-blue-50/40 hover:bg-blue-100/60 text-blue-700 transition-all font-bold text-[10px] cursor-pointer active:scale-95 space-y-0.5"
                   >
-                    <span className="text-lg mb-1">📌</span>
-                    <span className="font-extrabold text-white text-xs">Personal Place</span>
-                    <span className="text-[10px] text-slate-400 mt-0.5">Classic map location marker</span>
+                    <span className="text-sm">⭐</span>
+                    <span className="font-sans">Save Place</span>
                   </button>
 
-                  <button 
+                  {/* 🎯 Want To Go */}
+                  <button
+                    id="btn-popup-want-to-go"
                     onClick={() => {
+                      const finalTitle = newTitle.trim() || 'Future Destination';
                       createSavedMarker({
-                        title: tempMarker.title,
-                        name: tempMarker.title,
-                        description: tempMarker.description || '',
+                        title: finalTitle,
+                        name: finalTitle,
+                        description: newDescription.trim() || '',
                         lat: tempMarker.lat,
                         lng: tempMarker.lng,
-                        markerType: 'favorite',
-                        category: 'favorite',
+                        markerType: 'want_to_go',
+                        category: 'want_to_go',
                         isVisited: false,
                         tripId: activeTripId || undefined
                       });
-                      alert(`"${tempMarker.title}" successfully marked as Favorite!`);
+
+                      if (activeTripId) {
+                        const activeTrip = trips.find(t => t.id === activeTripId && !t.isDeleted);
+                        if (activeTrip) {
+                          const currentPlaces = activeTrip.places || [];
+                          const placeExists = currentPlaces.some(p => p.title === finalTitle);
+                          if (!placeExists) {
+                            const newPlace: TripPlace = {
+                              id: `place_${Date.now()}`,
+                              tripId: activeTrip.id,
+                              title: finalTitle,
+                              description: newDescription.trim() || '',
+                              coords: { lat: tempMarker.lat, lng: tempMarker.lng },
+                              status: 'planned'
+                            };
+                            updateTrip(activeTrip.id, { places: [...currentPlaces, newPlace] });
+                          }
+                        }
+                      }
+
                       setTempMarker(null);
-                      setIsSavingFlow(false);
                     }}
-                    className="flex flex-col items-start p-3 rounded-2xl bg-white/5 hover:bg-amber-600/10 hover:border-amber-500/30 text-left border border-white/10 text-slate-200 transition-all cursor-pointer active:scale-[0.98]"
+                    className="flex flex-col items-center justify-center py-1.5 px-2 rounded-xl border border-purple-100 bg-purple-50/40 hover:bg-purple-100/60 text-purple-700 transition-all font-bold text-[10px] cursor-pointer active:scale-95 space-y-0.5"
                   >
-                    <span className="text-lg mb-1">⭐</span>
-                    <span className="font-extrabold text-amber-400 text-xs">Favorite</span>
-                    <span className="text-[10px] text-slate-400 mt-0.5">Draw gold pin marker</span>
+                    <span className="text-sm">🎯</span>
+                    <span className="font-sans">Want To Go</span>
                   </button>
 
-                  <button 
+                  {/* ✅ Traveled */}
+                  <button
+                    id="btn-popup-traveled"
                     onClick={() => {
+                      const finalTitle = newTitle.trim() || 'Visited Place';
                       createSavedMarker({
-                        title: tempMarker.title,
-                        name: tempMarker.title,
-                        description: tempMarker.description || '',
+                        title: finalTitle,
+                        name: finalTitle,
+                        description: newDescription.trim() || '',
                         lat: tempMarker.lat,
                         lng: tempMarker.lng,
-                        markerType: 'place',
-                        category: 'custom',
+                        markerType: 'traveled',
+                        category: 'traveled',
                         isVisited: true,
                         tripId: activeTripId || undefined
                       });
-                      alert(`"${tempMarker.title}" saved & marked Traveled!`);
+
+                      if (activeTripId) {
+                        const activeTrip = trips.find(t => t.id === activeTripId && !t.isDeleted);
+                        if (activeTrip) {
+                          const currentPlaces = activeTrip.places || [];
+                          const placeExists = currentPlaces.some(p => p.title === finalTitle);
+                          if (!placeExists) {
+                            const newPlace: TripPlace = {
+                              id: `place_${Date.now()}`,
+                              tripId: activeTrip.id,
+                              title: finalTitle,
+                              description: newDescription.trim() || '',
+                              coords: { lat: tempMarker.lat, lng: tempMarker.lng },
+                              status: 'visited',
+                              visitedAt: new Date().toISOString()
+                            };
+                            updateTrip(activeTrip.id, { places: [...currentPlaces, newPlace] });
+                          } else {
+                            const updated = currentPlaces.map(p => 
+                              p.title === finalTitle 
+                                ? { ...p, status: 'visited' as const, visitedAt: new Date().toISOString() } 
+                                : p
+                            );
+                            updateTrip(activeTrip.id, { places: updated });
+                          }
+                        }
+                      }
+
                       setTempMarker(null);
-                      setIsSavingFlow(false);
                     }}
-                    className="flex flex-col items-start p-3 rounded-2xl bg-white/5 hover:bg-emerald-600/10 hover:border-emerald-500/30 text-left border border-white/10 text-slate-200 transition-all cursor-pointer active:scale-[0.98]"
+                    className="flex flex-col items-center justify-center py-1.5 px-2 rounded-xl border border-emerald-100 bg-emerald-50/40 hover:bg-emerald-100/60 text-emerald-700 transition-all font-bold text-[10px] cursor-pointer active:scale-95 space-y-0.5"
                   >
-                    <span className="text-lg mb-1">✓</span>
-                    <span className="font-extrabold text-emerald-400 text-xs">Traveled Place</span>
-                    <span className="text-[10px] text-slate-400 mt-0.5">Elegant Visited marker with checkmark</span>
+                    <span className="text-sm">✅</span>
+                    <span className="font-sans">Traveled</span>
                   </button>
 
-                  <button 
+                  {/* 🧳 Make Trip */}
+                  <button
+                    id="btn-popup-make-trip"
                     onClick={() => {
-                      if (!activeTripId) {
-                        alert("Please activate a trip in Journeys View first to add stops!");
-                        return;
-                      }
-                      addEventToTrip({
-                        tripId: activeTripId,
-                        title: tempMarker.title,
-                        type: 'custom',
-                        timestamp: new Date().toISOString(),
-                        notes: tempMarker.description,
-                        coords: { lat: tempMarker.lat, lng: tempMarker.lng }
+                      const finalTitle = newTitle.trim() || 'Custom Location';
+                      setMapPrefill({
+                        destination: finalTitle,
+                        name: finalTitle,
+                        description: newDescription.trim() || '',
+                        lat: tempMarker.lat,
+                        lng: tempMarker.lng
                       });
-                      alert(`Stop "${tempMarker.title}" added to active journey!`);
+                      onCreateTripClick();
                       setTempMarker(null);
-                      setIsSavingFlow(false);
                     }}
-                    className="flex flex-col items-start p-3 rounded-2xl bg-white/5 hover:bg-purple-600/10 hover:border-purple-500/30 text-left border border-white/10 text-slate-200 transition-all cursor-pointer active:scale-[0.98]"
+                    className="flex flex-col items-center justify-center py-1.5 px-2 rounded-xl border border-orange-100 bg-orange-50/40 hover:bg-orange-100/60 text-orange-700 transition-all font-bold text-[10px] cursor-pointer active:scale-95 space-y-0.5"
                   >
-                    <span className="text-lg mb-1">🧳</span>
-                    <span className="font-extrabold text-purple-400 text-xs">Active Trip</span>
-                    <span className="text-[10px] text-slate-400 mt-0.5">Schedule into active timeline</span>
+                    <span className="text-sm">🧳</span>
+                    <span className="font-sans">Make Trip</span>
                   </button>
                 </div>
               </div>
             ) : (
-              /* Main Controls Grid */
-              <div className="mt-5 grid grid-cols-4 gap-2 pt-2 border-t border-white/5">
-                <button 
-                  onClick={() => setIsSavingFlow(true)} 
-                  className="flex flex-col items-center justify-center space-y-1 py-2.5 rounded-xl border border-white/10 bg-white/5 hover:bg-white/10 text-xs font-bold transition-all cursor-pointer text-slate-100 hover:text-white"
-                >
-                  <span className="text-lg">💾</span>
-                  <span className="text-[11px]">Save</span>
-                </button>
+              /* =========================================================================
+                 VIEW / EDIT MODE FOR SAVED MARKERS
+                 ========================================================================= */
+              <div className="space-y-3 font-sans">
+                {isConfirmingDelete ? (
+                  /* --- CUSTOM CONFIRM DELETE DIALOG --- */
+                  <div className="space-y-3 font-sans py-1">
+                    <p className="text-xs font-bold text-slate-800 text-center">Delete this marker?</p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        id="btn-confirm-delete-cancel"
+                        onClick={() => setIsConfirmingDelete(false)}
+                        className="w-full flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 px-3 py-1.5 text-[10.5px] font-bold transition-all cursor-pointer active:scale-95 font-sans"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        id="btn-confirm-delete-confirm"
+                        onClick={() => {
+                          // Remove marker from trip if linked
+                          if (activeTripId) {
+                            const activeTrip = trips.find(t => t.id === activeTripId && !t.isDeleted);
+                            if (activeTrip) {
+                              const currentPlaces = activeTrip.places || [];
+                              const updatedPlaces = currentPlaces.filter(p => p.title !== selectedSavedMarker.title);
+                              updateTrip(activeTrip.id, { places: updatedPlaces });
+                            }
+                          }
+                          // Remove marker from map
+                          const m = savedMarkersRef.current[selectedSavedMarker.id];
+                          if (m && mapRef.current) {
+                            safeRemoveMarker(mapRef.current, m);
+                            delete savedMarkersRef.current[selectedSavedMarker.id];
+                          }
+                          // Remove marker from Firebase (soft delete)
+                          deleteSavedMarker(selectedSavedMarker.id, true);
+                          // Close popup
+                          setSelectedSavedMarker(null);
+                          setIsConfirmingDelete(false);
+                        }}
+                        className="w-full flex items-center justify-center rounded-xl bg-red-600 hover:bg-red-700 text-white px-3 py-1.5 text-[10.5px] font-bold transition-all cursor-pointer active:scale-95 font-sans"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ) : !isEditingSelectedMarker ? (
+                  /* --- VIEW MODE --- */
+                  <div className="space-y-2.5">
+                    <div className="space-y-1 pr-2">
+                      <div className="flex items-center space-x-1">
+                        {selectedSavedMarker.markerType === 'traveled' || selectedSavedMarker.isVisited ? (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[8.5px] font-extrabold bg-emerald-100 text-emerald-800 font-sans">
+                            ✅ Traveled Place
+                          </span>
+                        ) : selectedSavedMarker.markerType === 'want_to_go' ? (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[8.5px] font-extrabold bg-purple-100 text-purple-800 font-sans">
+                            🎯 Want To Go
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[8.5px] font-extrabold bg-blue-100 text-blue-800 font-sans">
+                            ⭐ Saved Place
+                          </span>
+                        )}
+                      </div>
+                      <h3 className="text-xs font-black text-slate-900 leading-snug">
+                        📍 {selectedSavedMarker.title || selectedSavedMarker.name}
+                      </h3>
+                      <p className="text-[10.5px] text-slate-500 font-medium leading-relaxed font-sans max-h-24 overflow-y-auto">
+                        {selectedSavedMarker.description || "No description / notes provided."}
+                      </p>
+                    </div>
 
-                <button 
-                  onClick={() => {
-                    createSavedMarker({
-                      title: tempMarker.title,
-                      name: tempMarker.title,
-                      description: tempMarker.description || '',
-                      lat: tempMarker.lat,
-                      lng: tempMarker.lng,
-                      markerType: 'place',
-                      category: 'custom',
-                      isVisited: true,
-                      tripId: activeTripId || undefined
-                    });
-                    alert(`"${tempMarker.title}" marked as traveled successfully!`);
-                    setTempMarker(null);
-                  }}
-                  className="flex flex-col items-center justify-center space-y-1 py-2.5 rounded-xl border border-emerald-500/20 bg-emerald-500/10 hover:bg-emerald-500/20 text-xs font-bold transition-all cursor-pointer text-emerald-400"
-                >
-                  <span className="text-lg">✓</span>
-                  <span className="text-[11px] whitespace-nowrap">Mark Traveled</span>
-                </button>
+                    <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
+                      <button
+                        id="btn-edit-marker-trigger"
+                        onClick={() => setIsEditingSelectedMarker(true)}
+                        className="flex items-center justify-center space-x-1 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-[10.5px] font-bold text-white transition-colors cursor-pointer active:scale-95 font-sans"
+                      >
+                        <span>✏️</span>
+                        <span>Edit</span>
+                      </button>
+                      <button
+                        id="btn-delete-marker-trigger"
+                        onClick={() => setIsConfirmingDelete(true)}
+                        className="flex items-center justify-center space-x-1 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-red-600 text-[10.5px] font-bold transition-all cursor-pointer active:scale-95 font-sans"
+                      >
+                        <span>🗑️</span>
+                        <span>Delete</span>
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  /* --- EDIT MODE --- */
+                  <div className="space-y-2.5 font-sans">
+                    <div className="flex items-center space-x-1.5 text-slate-700 pb-1 border-b border-slate-100 font-sans">
+                      <span className="text-base">✏️</span>
+                      <h3 className="text-xs font-black text-slate-900 font-sans">Edit Place</h3>
+                    </div>
 
-                <button 
-                  onClick={() => {
-                    if (!activeTripId) {
-                      alert("Please activate a trip in Journeys View first to add stops!");
-                      return;
-                    }
-                    addEventToTrip({
-                      tripId: activeTripId,
-                      title: tempMarker.title,
-                      type: 'custom',
-                      timestamp: new Date().toISOString(),
-                      notes: tempMarker.description,
-                      coords: { lat: tempMarker.lat, lng: tempMarker.lng }
-                    });
-                    alert(`Stop "${tempMarker.title}" added to active journey!`);
-                    setTempMarker(null);
-                  }}
-                  className="flex flex-col items-center justify-center space-y-1 py-2.5 rounded-xl border border-blue-500/20 bg-blue-500/10 hover:bg-blue-500/20 text-xs font-bold transition-all cursor-pointer text-blue-400"
-                >
-                  <span className="text-lg">🧳</span>
-                  <span className="text-[11px]">Add to Trip</span>
-                </button>
+                    <div className="space-y-2">
+                      <div>
+                        <label className="block text-[8px] uppercase tracking-wider text-slate-400 font-bold mb-0.5 font-sans">Title</label>
+                        <input 
+                          id="edit-input-title"
+                          type="text" 
+                          value={editTitle}
+                          onChange={(e) => setEditTitle(e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-all font-sans"
+                        />
+                      </div>
+                      
+                      <div>
+                        <label className="block text-[8px] uppercase tracking-wider text-slate-400 font-bold mb-0.5 font-sans">Description</label>
+                        <textarea 
+                          id="edit-input-desc"
+                          value={editDescription}
+                          onChange={(e) => setEditDescription(e.target.value)}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs text-slate-800 outline-none focus:border-orange-500 focus:ring-1 focus:ring-orange-500 transition-all font-sans resize-none"
+                          rows={2}
+                        ></textarea>
+                      </div>
 
-                <button 
-                  onClick={() => {
-                    drawRoute({ lat: tempMarker.lat, lng: tempMarker.lng });
-                    alert(`Routing generated to "${tempMarker.title}" from your origin location!`);
-                  }}
-                  className="flex flex-col items-center justify-center space-y-1 py-2.5 rounded-xl border border-violet-500/20 bg-violet-500/10 hover:bg-violet-500/20 text-xs font-bold transition-all cursor-pointer text-violet-400"
-                >
-                  <span className="text-lg">🧭</span>
-                  <span className="text-[11px]">Navigate</span>
-                </button>
+                      <div>
+                        <label className="block text-[8px] uppercase tracking-wider text-slate-400 font-bold mb-1 font-sans">Type</label>
+                        <div className="grid grid-cols-3 gap-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditMarkerType('place')}
+                            className={`px-1 py-1 text-[9.5px] font-bold rounded-lg border transition-all cursor-pointer ${
+                              editMarkerType === 'place' 
+                                ? 'bg-blue-50 border-blue-300 text-blue-700 font-black' 
+                                : 'bg-slate-50/50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            ⭐ Saved
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditMarkerType('want_to_go')}
+                            className={`px-1 py-1 text-[9.5px] font-bold rounded-lg border transition-all cursor-pointer ${
+                              editMarkerType === 'want_to_go' 
+                                ? 'bg-purple-50 border-purple-300 text-purple-700 font-black' 
+                                : 'bg-slate-50/50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            🎯 Future
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setEditMarkerType('traveled')}
+                            className={`px-1 py-1 text-[9.5px] font-bold rounded-lg border transition-all cursor-pointer ${
+                              editMarkerType === 'traveled' 
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-700 font-black' 
+                                : 'bg-slate-50/50 border-slate-200 text-slate-600 hover:bg-slate-100'
+                            }`}
+                          >
+                            ✅ Visited
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 pt-1.5 border-t border-slate-100">
+                      <button
+                        id="btn-edit-save"
+                        onClick={() => {
+                          const updatedTitle = editTitle.trim() || selectedSavedMarker.title || 'Saved Place';
+                          updateSavedMarker(selectedSavedMarker.id, {
+                            title: updatedTitle,
+                            name: updatedTitle,
+                            description: editDescription.trim(),
+                            markerType: editMarkerType as any,
+                            category: editMarkerType,
+                            isVisited: editMarkerType === 'traveled'
+                          });
+                          setSelectedSavedMarker(null);
+                          setIsEditingSelectedMarker(false);
+                        }}
+                        className="w-full flex items-center justify-center rounded-xl bg-orange-500 hover:bg-orange-600 py-1.5 text-[10.5px] font-bold text-white transition-colors cursor-pointer active:scale-95 font-sans"
+                      >
+                        Save
+                      </button>
+                      <button
+                        id="btn-edit-cancel"
+                        onClick={() => setIsEditingSelectedMarker(false)}
+                        className="w-full flex items-center justify-center rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-600 py-1.5 text-[10.5px] font-bold transition-all cursor-pointer active:scale-95 font-sans"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
           </div>

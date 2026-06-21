@@ -9,6 +9,16 @@ export interface VisitedPlace {
   visitedAt: string;
 }
 
+export interface TripPlace {
+  id: string;
+  tripId: string;
+  title: string;
+  description?: string;
+  coords: Coords;
+  status: 'planned' | 'visited' | 'active';
+  visitedAt?: string;
+}
+
 export interface Trip {
   id: string;
   name: string;
@@ -24,6 +34,7 @@ export interface Trip {
   createdAt: string;
   isDeleted?: boolean;
   deletedAt?: string;
+  places?: TripPlace[];
 }
 
 export interface UserProfile {

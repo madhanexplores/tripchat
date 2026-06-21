@@ -12,6 +12,7 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({ onStartChat }) => {
   const { currentUser, usersList, followToggle, friendRequests } = useAppState();
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null);
+  const [showSuggestions, setShowSuggestions] = useState(false);
 
   const getFollowStatus = (targetUserId: string) => {
     if (!currentUser) return 'none';
@@ -67,8 +68,56 @@ export const DiscoverView: React.FC<DiscoverViewProps> = ({ onStartChat }) => {
             placeholder="Search companion tags, usernames, display names... eg: Alice, Bob"
             className="w-full rounded-2xl border border-white/10 bg-[#0a0a0a] pl-11 pr-5 py-3.5 text-xs text-white placeholder-slate-600 outline-none focus:border-orange-500 focus:bg-black transition-all font-medium shadow-2xl"
             value={searchQuery}
-            onChange={e => setSearchQuery(e.target.value)}
+            onFocus={() => setShowSuggestions(true)}
+            onBlur={() => {
+              setTimeout(() => setShowSuggestions(false), 200);
+            }}
+            onChange={e => {
+              setSearchQuery(e.target.value);
+              setShowSuggestions(true);
+            }}
           />
+
+          {showSuggestions && searchQuery.trim().length > 0 && usersList.filter(u => u.id !== currentUser?.id && (u.username.toLowerCase().includes(searchQuery.toLowerCase()) || u.displayName.toLowerCase().includes(searchQuery.toLowerCase()))).length > 0 && (
+            <div className="absolute left-0 right-0 z-50 mt-2 rounded-2xl border border-white/10 bg-[#0f0f0f]/95 backdrop-blur-xl shadow-2xl overflow-hidden py-1 divide-y divide-white/5 max-h-60 overflow-y-auto">
+              <div className="px-4 py-1.5 text-[10px] font-bold text-slate-500 uppercase tracking-wider bg-black/20 font-mono">
+                Related Names
+              </div>
+              {usersList
+                .filter(u => u.id !== currentUser?.id && (u.username.toLowerCase().includes(searchQuery.toLowerCase()) || u.displayName.toLowerCase().includes(searchQuery.toLowerCase())))
+                .slice(0, 5)
+                .map(buddy => (
+                  <button
+                    key={buddy.id}
+                    type="button"
+                    onMouseDown={() => {
+                      setSearchQuery(buddy.displayName);
+                      setShowSuggestions(false);
+                    }}
+                    className="w-full flex items-center justify-between px-4 py-2.5 hover:bg-orange-500/10 text-left transition-colors cursor-pointer group/item text-white"
+                  >
+                    <div className="flex items-center space-x-3">
+                      <img 
+                        src={buddy.photoURL} 
+                        className="h-6 w-6 rounded-md object-cover border border-white/5" 
+                        alt=""
+                      />
+                      <div>
+                        <span className="font-bold text-xs group-hover/item:text-orange-400 transition-colors">
+                          {buddy.displayName}
+                        </span>
+                        <span className="text-[10px] text-slate-500 font-mono ml-2">
+                          @{buddy.username}
+                        </span>
+                      </div>
+                    </div>
+                    <span className="text-[9px] uppercase font-mono px-2 py-0.5 rounded bg-white/5 text-slate-400 group-hover/item:bg-orange-500/20 group-hover/item:text-orange-400 font-bold transition-all">
+                      Fill
+                    </span>
+                  </button>
+                ))}
+            </div>
+          )}
         </div>
 
         {/* Dynamic Travelers Grid list */}

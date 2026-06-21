@@ -102,37 +102,37 @@
   height: auto !important;
 }
 
-/* Leaflet dark, compact popup overrides to prevent overlapping of map details */
+/* Leaflet modern white, compact popup overrides */
 .leaflet-popup-content-wrapper {
-  background: rgba(9, 9, 11, 0.96) !important;
-  border: 1px solid rgba(255, 255, 255, 0.12) !important;
-  border-radius: 12px !important;
-  padding: 2px !important;
-  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.7) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border: 1px solid rgba(0, 0, 0, 0.08) !important;
+  border-radius: 18px !important;
+  padding: 4px !important;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12) !important;
   backdrop-filter: blur(8px);
 }
 
 .leaflet-popup-content {
-  color: #f4f4f5 !important;
-  margin: 6px 10px !important;
+  color: #111827 !important;
+  margin: 10px 14px !important;
   font-family: "Inter", sans-serif !important;
-  font-size: 11px !important;
-  line-height: 1.35 !important;
+  font-size: 11.5px !important;
+  line-height: 1.4 !important;
 }
 
 .leaflet-popup-tip {
-  background: rgba(9, 9, 11, 0.96) !important;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12) !important;
-  border-right: 1px solid rgba(255, 255, 255, 0.12) !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08) !important;
+  border-right: 1px solid rgba(0, 0, 0, 0.08) !important;
 }
 
 .leaflet-popup-close-button {
-  color: #a1a1aa !important;
+  color: #6b7280 !important;
   font-weight: bold !important;
-  padding: 4px 6px 0 0 !important;
+  padding: 6px 8px 0 0 !important;
 }
 
 .leaflet-popup-close-button:hover {
-  color: #f97316 !important;
+  color: #ea580c !important;
   background: transparent !important;
 }

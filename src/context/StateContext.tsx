@@ -79,6 +79,8 @@ interface StateContextType {
   activePage: string;
   isFirebaseActive: boolean;
   isSyncing: boolean;
+  mapPrefill: { name?: string; destination: string; lat: number; lng: number; description?: string } | null;
+  setMapPrefill: (prefill: { name?: string; destination: string; lat: number; lng: number; description?: string } | null) => void;
 
   // New Saved Marker collection
   savedMarkers: SavedMarker[];
@@ -108,7 +110,7 @@ interface StateContextType {
   getFriendRequests: () => FriendRequest[];
 
   // Trip operations
-  createTripItem: (trip: Omit<Trip, 'id' | 'members'>, memberIds: string[]) => void;
+  createTripItem: (trip: Omit<Trip, 'id' | 'members'> & { id?: string }, memberIds: string[]) => void;
   updateTrip: (id: string, updates: Partial<Trip>) => void;
   deleteTrip: (id: string, softDelete?: boolean) => void;
   restoreTrip: (id: string) => void;
@@ -204,6 +206,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const [activeTripId, setActiveTripId] = useState<string | null>(null);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [activePage, setActivePage] = useState<string>('home');
+  const [mapPrefill, setMapPrefill] = useState<{ name?: string; destination: string; lat: number; lng: number; description?: string } | null>(null);
   
   // Friends mock active positions around Interlaken/Zurich of Swiss trip
   const [friendsLocations, setFriendsLocations] = useState<Record<string, Coords & { displayName: string; photoURL: string; lastSeen: string; isLive: boolean }>>({});
@@ -390,7 +393,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               needsUsernameSet: true,
               createdAt: new Date().toISOString()
             };
-            await setDoc(doc(db, 'users', fbUser.uid), freshProfile);
+            await setDoc(doc(db, 'users', fbUser.uid), cleanUndefined(freshProfile));
             setCurrentUser(freshProfile);
           }
         } catch (err: any) {
@@ -781,7 +784,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
           needsUsernameSet: false,
           createdAt: new Date().toISOString()
         };
-        await setDoc(doc(db, 'users', credential.user.uid), freshProfile);
+        await setDoc(doc(db, 'users', credential.user.uid), cleanUndefined(freshProfile));
         setCurrentUser(freshProfile);
         return { success: true };
       } catch (err: any) {
@@ -917,7 +920,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
             needsUsernameSet: true,
             createdAt: new Date().toISOString()
           };
-          await setDoc(doc(db, 'users', fbUser.uid), freshProfile);
+          await setDoc(doc(db, 'users', fbUser.uid), cleanUndefined(freshProfile));
           setCurrentUser(freshProfile);
         }
         return { success: true };
@@ -926,6 +929,8 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
         let userMessage = "An error occurred during Google sign-in. Please try again.";
         if (err.code === 'auth/popup-blocked') {
           userMessage = "Please allow popups for Google Sign In.";
+        } else if (err.code === 'auth/unauthorized-domain') {
+          userMessage = `Unauthorized Domain: Please add "${window.location.hostname}" and "tripchat-delta.vercel.app" to your Authorized Domains in the Firebase Console (Authentication > Settings > Authorized Domains).`;
         } else if (err.code === 'auth/popup-closed-by-user' || err.code === 'auth/cancelled-popup-request') {
           userMessage = "Google Sign In cancelled.";
         } else if (err.code === 'auth/network-request-failed') {
@@ -970,7 +975,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
 
     if (isFirebaseActive && auth && db) {
       try {
-        await updateDoc(doc(db, 'users', currentUser.id), updates as any);
+        await updateDoc(doc(db, 'users', currentUser.id), cleanUndefined(updates));
       } catch (err) {
         handleFirestoreError(err, OperationType.UPDATE, `users/${currentUser.id}`);
       }
@@ -1327,11 +1332,14 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   };
 
   // TRIP MANAGEMENT
-  const createTripItem = (tripData: Omit<Trip, 'id' | 'members'>, memberIds: string[]) => {
+  const createTripItem = (tripData: Omit<Trip, 'id' | 'members'> & { id?: string }, memberIds: string[]) => {
     if (!currentUser) return;
+    const generatedTripId = tripData.id || `trip_${Date.now()}`;
+    const patchedPlaces = tripData.places ? tripData.places.map(p => ({ ...p, tripId: generatedTripId })) : [];
     const newTrip: Trip = {
       ...tripData,
-      id: `trip_${Date.now()}`,
+      id: generatedTripId,
+      places: patchedPlaces,
       members: [currentUser.id], // Only starting creator is a member, others join upon accepting the invite!
       status: 'active'
     };
@@ -1349,14 +1357,14 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setCurrentUser({ ...nextUser, achievements: finalAch });
 
     if (isFirebaseActive && db) {
-      setDoc(doc(db, 'trips', newTrip.id), newTrip).catch(err => {
+      setDoc(doc(db, 'trips', newTrip.id), cleanUndefined(newTrip)).catch(err => {
         handleFirestoreError(err, OperationType.CREATE, `trips/${newTrip.id}`);
       });
-      updateDoc(doc(db, 'users', currentUser.id), {
+      updateDoc(doc(db, 'users', currentUser.id), cleanUndefined({
         totalTrips: nextUser.totalTrips,
         totalDistance: nextUser.totalDistance,
         achievements: finalAch
-      }).catch(err => {
+      })).catch(err => {
         handleFirestoreError(err, OperationType.UPDATE, `users/${currentUser.id}`);
       });
     }
@@ -1377,7 +1385,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
 
       if (isFirebaseActive && db) {
-        setDoc(doc(db, 'tripInvites', inviteId), inviteDoc).catch(err => {
+        setDoc(doc(db, 'tripInvites', inviteId), cleanUndefined(inviteDoc)).catch(err => {
           handleFirestoreError(err, OperationType.CREATE, `tripInvites/${inviteId}`);
         });
       }
@@ -1407,6 +1415,18 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       };
       const finalAch = evaluateAchievements(nextUser, trips.map(t => t.id === tripId ? { ...t, status: 'completed' as const } : t), tripExpenses);
       setCurrentUser({ ...nextUser, achievements: finalAch });
+
+      if (isFirebaseActive && db) {
+        updateDoc(doc(db, 'trips', tripId), { status: 'completed' }).catch(err => {
+          handleFirestoreError(err, OperationType.UPDATE, `trips/${tripId}`);
+        });
+        updateDoc(doc(db, 'users', currentUser.id), cleanUndefined({
+          totalDistance: nextUser.totalDistance,
+          achievements: finalAch
+        })).catch(err => {
+          handleFirestoreError(err, OperationType.UPDATE, `users/${currentUser.id}`);
+        });
+      }
     }
   };
 
@@ -1418,7 +1438,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setTripEvents(prev => [...prev, newEv]);
 
     if (isFirebaseActive && db) {
-      setDoc(doc(db, 'tripEvents', newEv.id), newEv).catch(err => {
+      setDoc(doc(db, 'tripEvents', newEv.id), cleanUndefined(newEv)).catch(err => {
         handleFirestoreError(err, OperationType.CREATE, `tripEvents/${newEv.id}`);
       });
     }
@@ -1442,7 +1462,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setTripExpenses(prev => [...prev, newExp]);
 
     if (isFirebaseActive && db) {
-      setDoc(doc(db, 'tripExpenses', newExp.id), newExp).catch(err => {
+      setDoc(doc(db, 'tripExpenses', newExp.id), cleanUndefined(newExp)).catch(err => {
         handleFirestoreError(err, OperationType.CREATE, `tripExpenses/${newExp.id}`);
       });
     }
@@ -1485,7 +1505,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     setTripNotes(prev => [newNote, ...prev]);
 
     if (isFirebaseActive && db) {
-      setDoc(doc(db, 'tripNotes', newNote.id), newNote).catch(err => {
+      setDoc(doc(db, 'tripNotes', newNote.id), cleanUndefined(newNote)).catch(err => {
         handleFirestoreError(err, OperationType.CREATE, `tripNotes/${newNote.id}`);
       });
     }
@@ -1507,7 +1527,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateTrip = (id: string, updates: Partial<Trip>) => {
     setTrips(prev => prev.map(t => t.id === id ? { ...t, ...updates } : t));
     if (isFirebaseActive && db) {
-      updateDoc(doc(db, 'trips', id), updates).catch(err => {
+      updateDoc(doc(db, 'trips', id), cleanUndefined(updates)).catch(err => {
         handleFirestoreError(err, OperationType.UPDATE, `trips/${id}`);
       });
     }
@@ -1543,7 +1563,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateEvent = (id: string, updates: Partial<TripEvent>) => {
     setTripEvents(prev => prev.map(e => e.id === id ? { ...e, ...updates } : e));
     if (isFirebaseActive && db) {
-      updateDoc(doc(db, 'tripEvents', id), updates).catch(err => {
+      updateDoc(doc(db, 'tripEvents', id), cleanUndefined(updates)).catch(err => {
         handleFirestoreError(err, OperationType.UPDATE, `tripEvents/${id}`);
       });
     }
@@ -1579,7 +1599,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateExpense = (id: string, updates: Partial<TripExpense>) => {
     setTripExpenses(prev => prev.map(e => e.id === id ? { ...e, ...updates } : e));
     if (isFirebaseActive && db) {
-      updateDoc(doc(db, 'tripExpenses', id), updates).catch(err => {
+      updateDoc(doc(db, 'tripExpenses', id), cleanUndefined(updates)).catch(err => {
         handleFirestoreError(err, OperationType.UPDATE, `tripExpenses/${id}`);
       });
     }
@@ -1615,7 +1635,7 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const updateNote = (id: string, updates: Partial<TripNote>) => {
     setTripNotes(prev => prev.map(n => n.id === id ? { ...n, ...updates } : n));
     if (isFirebaseActive && db) {
-      updateDoc(doc(db, 'tripNotes', id), updates).catch(err => {
+      updateDoc(doc(db, 'tripNotes', id), cleanUndefined(updates)).catch(err => {
         handleFirestoreError(err, OperationType.UPDATE, `tripNotes/${id}`);
       });
     }
@@ -2061,11 +2081,13 @@ export const StateProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       updateTripMemberSettings,
       savedMarkers,
       friendRequests,
+      mapPrefill,
       
       setActiveTripId,
       setActiveChatId,
       setUserLocation,
       setActivePage,
+      setMapPrefill,
 
       loginWithEmail,
       signupWithEmail,

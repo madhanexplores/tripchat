@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useAppState } from '../context/StateContext';
-import { Trip, TripEvent, TripExpense, TripNote, ExpenseCategory, TripEventCategory } from '../types';
+import { Trip, TripEvent, TripExpense, TripNote, ExpenseCategory, TripEventCategory, TripPlace } from '../types';
 import { 
   Calendar, MapPin, DollarSign, Users, Plus, Check, Clock, ArrowLeft, 
   Trash2, FileText, CheckSquare, PlusCircle, AlertCircle, ShoppingBag, Eye,
@@ -48,12 +48,46 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
     addEventToTrip, updateEvent, deleteEvent, restoreEvent,
     addExpenseToTrip, updateExpense, deleteExpense, restoreExpense,
     addNoteToTrip, updateNote, deleteNote, restoreNote, toggleCheckItemInNote,
-    activeTripId, setActiveTripId, chats, setActiveChatId, setActivePage, savedMarkers 
+    activeTripId, setActiveTripId, chats, setActiveChatId, setActivePage, savedMarkers,
+    mapPrefill, setMapPrefill
   } = useAppState();
 
   const [selectedTripId, setSelectedTripId] = useState<string | null>(activeTripId || null);
   const [isCreatingTrip, setIsCreatingTrip] = useState(showCreateFormDirectly);
   const [showTrashBin, setShowTrashBin] = useState(false);
+  const [tripListFilter, setTripListFilter] = useState<'active' | 'completed'>('active');
+
+  const [formPlannedPlaces, setFormPlannedPlaces] = useState<Array<{ title: string; lat: number; lng: number }>>([]);
+  const [placeSearchInput, setPlaceSearchInput] = useState('');
+  const [placeSuggestions, setPlaceSuggestions] = useState<Array<{ display_name: string; lat: string; lon: string }>>([]);
+  const [isSearchingPlace, setIsSearchingPlace] = useState(false);
+  const [createdTripInfo, setCreatedTripInfo] = useState<{ id: string; name: string } | null>(null);
+
+  // Sync selected trip with context active trip to coordinate view navigation
+  useEffect(() => {
+    if (activeTripId) {
+      setSelectedTripId(activeTripId);
+    }
+  }, [activeTripId]);
+
+  useEffect(() => {
+    if (mapPrefill) {
+      setIsCreatingTrip(true);
+      setTripDest(mapPrefill.destination);
+      
+      // Smart pre-fill name generator matching specific specifications (e.g., Ooty Lake -> Ooty Ride)
+      const shortDest = mapPrefill.destination.split(',')[0].trim();
+      const cleanDest = shortDest.replace(/\s+(Lake|Spot|Airport|Station|Hotel|Mountain|Beach|Park|Forest)/i, '').trim();
+      const defaultName = shortDest === 'Custom Location' ? 'Custom Location Journey' : `${cleanDest} Ride`;
+      
+      setTripName(mapPrefill.name || defaultName);
+      setTripDesc(mapPrefill.description || '');
+      setTripStart('');
+      setTripEnd('');
+      setFormPlannedPlaces([{ title: mapPrefill.destination, lat: mapPrefill.lat, lng: mapPrefill.lng }]);
+      setMapPrefill(null);
+    }
+  }, [mapPrefill, setMapPrefill]);
 
   // Deletion helper states
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -64,6 +98,7 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
 
   // Editing trip details states
   const [isEditingTrip, setIsEditingTrip] = useState(false);
+  const [showFinishConfirmation, setShowFinishConfirmation] = useState(false);
   const [editTripName, setEditTripName] = useState('');
   const [editTripDest, setEditTripDest] = useState('');
   const [editTripDesc, setEditTripDesc] = useState('');
@@ -160,7 +195,7 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
   const [editNoteContent, setEditNoteContent] = useState('');
 
   const currentTrip = trips.find(t => t.id === selectedTripId && !t.isDeleted);
-  const activeTrips = trips.filter(t => !t.isDeleted);
+  const activeTrips = trips.filter(t => !t.isDeleted && (tripListFilter === 'active' ? t.status !== 'completed' : t.status === 'completed'));
 
   // Prospective companions
   const prospectiveInvitees = usersList.filter(u => u.id !== currentUser?.id);
@@ -171,6 +206,12 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
       .reduce((sum, e) => sum + e.amount, 0);
   };
 
+  const addStopToForm = (title: string, lat: number, lng: number) => {
+    setFormPlannedPlaces(prev => [...prev, { title, lat, lng }]);
+    setPlaceSearchInput('');
+    setPlaceSuggestions([]);
+  };
+
   const handleCreateTripSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!tripName || !tripDest || !tripStart || !tripEnd) {
@@ -178,10 +219,22 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
       return;
     }
 
-    const simLat = 46.6863 + (Math.random() - 0.5) * 0.15;
-    const simLng = 7.8632 + (Math.random() - 0.5) * 0.15;
+    const simLat = formPlannedPlaces.length > 0 ? formPlannedPlaces[0].lat : (46.6863 + (Math.random() - 0.5) * 0.15);
+    const simLng = formPlannedPlaces.length > 0 ? formPlannedPlaces[0].lng : (7.8632 + (Math.random() - 0.5) * 0.15);
 
+    const initialPlaces: TripPlace[] = formPlannedPlaces.map((p, index) => ({
+      id: `place_${Date.now()}_${index}`,
+      tripId: 'temp_will_be_overridden',
+      title: p.title,
+      description: `Planned checkpoint inside ${tripName}`,
+      coords: { lat: p.lat, lng: p.lng },
+      status: 'planned', // Set status to 'planned' by default
+      visitedAt: undefined
+    }));
+
+    const tripId = `trip_${Date.now()}`;
     createTripItem({
+      id: tripId,
       name: tripName,
       destination: tripDest,
       destinationCoords: { lat: simLat, lng: simLng },
@@ -190,16 +243,20 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
       description: tripDesc || `Expedition targeting ${tripDest}. Let's document our travel tracks.`,
       budget: Number(tripBudget),
       coverImage: tripCover,
-      status: 'active'
+      status: 'active',
+      places: initialPlaces
     }, invitedMembers);
 
-    setIsCreatingTrip(false);
+    setCreatedTripInfo({ id: tripId, name: tripName });
+
+    // Clear form inputs so it's fresh for next creation
     setTripName('');
     setTripDest('');
     setTripStart('');
     setTripEnd('');
     setTripDesc('');
     setInvitedMembers([]);
+    setFormPlannedPlaces([]);
   };
 
   const startEditTrip = () => {
@@ -397,6 +454,48 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
   return (
     <div id="trips-view-panel" className="h-full overflow-y-auto bg-slate-950 font-sans text-slate-100">
       
+      {/* Post Trip Creation Confirmation Choice Modal */}
+      {createdTripInfo && (
+        <div id="post-create-choice-modal" className="fixed inset-0 z-[1000] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4 animate-fade-in text-slate-100 font-sans animate-fade-in">
+          <div className="w-full max-w-sm rounded-[20px] border border-white/10 bg-[#0d1527] p-6 shadow-2xl text-center space-y-4">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-orange-500/10 text-orange-400 text-3xl border border-orange-500/25">
+              🧳
+            </div>
+            <div className="space-y-1">
+              <h3 className="text-lg font-extrabold text-white">Trip Created Successfully!</h3>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                Your brand new journey <strong className="text-orange-400 font-bold">{createdTripInfo.name}</strong> has been saved.
+              </p>
+            </div>
+            <div className="grid grid-cols-2 gap-3 pt-2">
+              <button
+                id="btn-postcreate-open"
+                onClick={() => {
+                  setSelectedTripId(createdTripInfo.id);
+                  setActiveTripId(createdTripInfo.id);
+                  setIsCreatingTrip(false);
+                  setCreatedTripInfo(null);
+                }}
+                className="w-full rounded-xl bg-orange-500 hover:bg-orange-600 px-4 py-2.5 text-xs font-bold text-white transition-colors cursor-pointer active:scale-95"
+              >
+                Open Trip
+              </button>
+              <button
+                id="btn-postcreate-continue"
+                onClick={() => {
+                  setCreatedTripInfo(null);
+                  setIsCreatingTrip(false);
+                  setActivePage('home'); // Switch to Map view to continue browsing
+                }}
+                className="w-full rounded-xl border border-white/10 bg-slate-800/60 hover:bg-slate-800 px-4 py-2.5 text-xs font-bold text-slate-300 hover:text-white transition-colors cursor-pointer active:scale-95"
+              >
+                Continue Browsing
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      
       {/* Delete Confirmation Overlay Component */}
       <DeleteConfirmationModal
         isOpen={deleteModalOpen}
@@ -505,6 +604,96 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
               />
             </div>
 
+            {/* Planned Places list picker */}
+            <div className="rounded-xl border border-white/5 bg-slate-950/40 p-4 space-y-3">
+              <label className="block text-xs font-bold uppercase tracking-wider text-slate-400">📍 Planned places / Waypoints</label>
+              
+              {/* Added planned places visualization list */}
+              {formPlannedPlaces.length > 0 ? (
+                <div className="space-y-1.5 max-h-36 overflow-y-auto scrollbar-thin mb-3.5 pr-1">
+                  {formPlannedPlaces.map((p, idx) => (
+                    <div key={idx} className="flex items-center justify-between bg-slate-950/60 p-2.5 rounded-lg border border-white/5 text-xs">
+                      <div className="flex items-center space-x-2">
+                        <span className="text-sm">{idx === 0 ? '📍' : '🎯'}</span>
+                        <div className="min-w-0">
+                          <p className="font-bold text-slate-200 truncate pr-2">{p.title}</p>
+                          <p className="text-[9px] text-slate-505 font-mono">LAT: {p.lat.toFixed(4)} • LNG: {p.lng.toFixed(4)} {idx === 0 && <span className="text-orange-450 font-bold ml-1.5">(ACTIVE PLACE)</span>}</p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setFormPlannedPlaces(prev => prev.filter((_, i) => i !== idx))}
+                        className="text-rose-455 hover:text-rose-300 font-semibold text-xs px-2 py-0.5 rounded hover:bg-rose-500/10 cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500 italic pb-1">No planned spots loaded yet. Search and pin destinations below.</p>
+              )}
+
+              {/* Add planned place search input */}
+              <div className="relative">
+                <div className="flex space-x-2">
+                  <input
+                    type="text"
+                    placeholder="Search place name... (e.g. Ooty Lake, Pine Forest)"
+                    className="flex-1 rounded-xl border border-white/10 bg-slate-950/70 px-3.5 py-2.5 text-xs text-white outline-none focus:border-orange-500"
+                    value={placeSearchInput}
+                    onChange={e => {
+                      setPlaceSearchInput(e.target.value);
+                      if (e.target.value.length > 2) {
+                        setIsSearchingPlace(true);
+                        fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(e.target.value)}`)
+                          .then(r => r.json())
+                          .then(data => {
+                            setPlaceSuggestions(data || []);
+                            setIsSearchingPlace(false);
+                          })
+                          .catch(() => {
+                            setIsSearchingPlace(false);
+                          });
+                      } else {
+                        setPlaceSuggestions([]);
+                      }
+                    }}
+                  />
+                  {placeSearchInput && (
+                    <button
+                      type="button"
+                      onClick={() => { setPlaceSearchInput(''); setPlaceSuggestions([]); }}
+                      className="rounded-xl border border-white/5 bg-slate-900 px-3 text-slate-400 text-xs hover:text-white"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                {isSearchingPlace && (
+                  <span className="absolute right-3.5 top-3.5 text-[9px] font-mono text-orange-400 animate-pulse">Searching...</span>
+                )}
+
+                {placeSuggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-2 bg-slate-900 border border-white/10 rounded-xl max-h-48 overflow-y-auto shadow-2xl z-50 scrollbar-thin divide-y divide-white/5">
+                    {placeSuggestions.map((s, sidx) => (
+                      <div
+                        key={sidx}
+                        onClick={() => {
+                          addStopToForm(s.display_name, parseFloat(s.lat), parseFloat(s.lon));
+                        }}
+                        className="p-3 text-left hover:bg-white/5 text-slate-200 cursor-pointer transition-colors text-[11px] leading-relaxed truncate"
+                        title={s.display_name}
+                      >
+                        📍 {s.display_name}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
             <div>
               <label className="block text-xs font-bold uppercase tracking-wider text-slate-400 mb-2">Cover Picture Aspect</label>
               <div className="grid grid-cols-4 gap-2">
@@ -574,6 +763,30 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>Plan</span>
+                </button>
+              </div>
+
+              {/* Dynamic active vs completed category switcher */}
+              <div className="flex bg-slate-900/60 p-1 rounded-xl border border-white/5 mb-6">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTripListFilter('active');
+                    setSelectedTripId(null);
+                  }}
+                  className={`flex-1 py-1.5 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer ${tripListFilter === 'active' ? 'bg-orange-500 text-slate-950' : 'text-slate-400 hover:text-white'}`}
+                >
+                  Active ({trips.filter(t => !t.isDeleted && t.status !== 'completed').length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTripListFilter('completed');
+                    setSelectedTripId(null);
+                  }}
+                  className={`flex-1 py-1.5 text-[10px] font-bold uppercase tracking-wider rounded-lg transition-all cursor-pointer ${tripListFilter === 'completed' ? 'bg-orange-500 text-slate-950' : 'text-slate-400 hover:text-white'}`}
+                >
+                  Completed ({trips.filter(t => !t.isDeleted && t.status === 'completed').length})
                 </button>
               </div>
 
@@ -859,6 +1072,13 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
                   >
                     📷 Gallery
                   </button>
+                  <button
+                    id="btn-tab-places-panel"
+                    onClick={() => setActiveTab('places' as any)}
+                    className={`border-b-2 px-4 py-3.5 text-xs font-bold transition-all cursor-pointer ${activeTab === ('places' as any) ? 'border-orange-500 text-orange-400 font-extrabold' : 'border-transparent text-slate-400 hover:text-slate-200'}`}
+                  >
+                    📍 Places
+                  </button>
                 </div>
 
                 {/* TAB 1: OVERVIEW */}
@@ -870,6 +1090,80 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
                         {activeTripId === currentTrip.id ? '🟢 Currently Active' : '📋 Planned / Cataloged'}
                       </span>
                     </div>
+
+                    {/* TRIPS PLACES PROGRESS & FINISH ROAD TRIP CONTROLS */}
+                    {(() => {
+                      const placesList = currentTrip.places || [];
+                      const tot = placesList.length;
+                      const vis = placesList.filter(p => p.status === 'visited').length;
+                      const pct = tot === 0 ? 0 : Math.round((vis / tot) * 100);
+
+                      return (
+                        <div className="rounded-2xl border border-white/5 bg-slate-900/25 p-5 space-y-4">
+                          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-white/5 pb-3">
+                            <div>
+                              <span className="text-[10px] uppercase font-mono tracking-widest text-orange-400 block">Road Trip Milestone Info</span>
+                              <h4 className="text-xs font-bold text-slate-350 mt-0.5">Places Visited & Waypoints Milestone Tracker</h4>
+                            </div>
+                            <div className="flex items-center space-x-2">
+                              <span className="text-slate-450 font-mono text-[9px] font-bold uppercase">TRAJECTORY PROGRESS:</span>
+                              <span className="rounded-md bg-orange-500/10 text-orange-400 px-2 py-0.5 text-[10px] font-bold font-mono">{pct}% ({vis} / {tot} waypoints visited)</span>
+                            </div>
+                          </div>
+
+                          {/* Progress bar slider */}
+                          <div className="space-y-1.5 animate-pulse-slow">
+                            <div className="w-full bg-slate-950 rounded-full h-3 overflow-hidden border border-white/5 relative">
+                              <div 
+                                className="h-full rounded-full bg-gradient-to-r from-orange-600 to-amber-500 transition-all duration-500"
+                                style={{ width: `${pct}%` }}
+                              ></div>
+                            </div>
+                            {tot > 0 && pct === 100 ? (
+                              <p className="text-[10px] text-emerald-400 font-extrabold flex items-center space-x-1">
+                                <span>🎉 Target achieved! All planned locations visited & successfully completed!</span>
+                              </p>
+                            ) : tot > 0 ? (
+                              <p className="text-[10px] text-slate-400 italic">
+                                Visit and check off remaining {tot - vis} planned locations in <strong className="text-slate-200 font-bold">📍 Places</strong> tab to finish.
+                              </p>
+                            ) : (
+                              <p className="text-[10px] text-slate-400 italic">
+                                Add some waypoints inside the <strong className="text-slate-200">📍 Places</strong> tab to visual-track your completion.
+                              </p>
+                            )}
+                          </div>
+
+                          {/* Controls panel */}
+                          <div className="pt-2 flex flex-wrap items-center gap-3">
+                            {currentTrip.status !== 'completed' ? (
+                              <button
+                                id="btn-finish-trip-trigger"
+                                onClick={() => {
+                                  setShowFinishConfirmation(true);
+                                }}
+                                className="rounded-xl bg-orange-500 hover:bg-orange-600 hover:scale-102 active:scale-98 text-slate-950 font-bold text-xs px-4 py-2 transition-all cursor-pointer shadow-lg shadow-orange-500/10"
+                              >
+                                ✅ Finish Trip
+                              </button>
+                            ) : (
+                              <div className="rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-3 py-1.5 text-xs font-mono font-bold flex items-center space-x-1.5 uppercase tracking-wide">
+                                <span>🏁 Completed Trip History Logged</span>
+                              </div>
+                            )}
+
+                            <button
+                              onClick={() => {
+                                setActiveTab('places' as any);
+                              }}
+                              className="rounded-xl bg-white/5 hover:bg-white/10 text-slate-350 border border-white/5 font-semibold text-xs px-4 py-2 transition-all cursor-pointer"
+                            >
+                              Manage Places ({tot})
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()}
 
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                       <div className="rounded-2xl border border-white/5 bg-slate-900/10 p-5 space-y-3">
@@ -1378,6 +1672,262 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
                           </div>
                         ))}
                     </div>
+                  </div>
+                )}
+
+                {/* TAB 4.5: PLACES MANAGEMENT */}
+                {activeTab === ('places' as any) && (
+                  <div className="p-6 space-y-6 animate-fade-in text-white text-xs font-sans">
+                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div>
+                        <h3 className="text-sm font-bold uppercase tracking-widest text-slate-400">Places & Stops Management</h3>
+                        <p className="text-[10px] text-slate-500 mt-1">Live organize route waypoints, planned objectives, and completed sectors.</p>
+                      </div>
+
+                      {/* Add new stops directly from Places tab */}
+                      <div className="flex-1 max-w-sm relative self-stretch md:self-auto">
+                        <div className="flex space-x-1.5">
+                          <input
+                            type="text"
+                            placeholder="Add stop... (e.g. Doddabetta Peak)"
+                            className="w-full rounded-xl border border-white/10 bg-slate-950/60 px-3.5 py-1.5 text-xs text-white outline-none focus:border-orange-500"
+                            value={placeSearchInput}
+                            onChange={e => {
+                              setPlaceSearchInput(e.target.value);
+                              if (e.target.value.length > 2) {
+                                setIsSearchingPlace(true);
+                                fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(e.target.value)}`)
+                                  .then(r => r.json())
+                                  .then(data => {
+                                    setPlaceSuggestions(data || []);
+                                    setIsSearchingPlace(false);
+                                  })
+                                  .catch(() => {
+                                    setIsSearchingPlace(false);
+                                  });
+                              } else {
+                                setPlaceSuggestions([]);
+                              }
+                            }}
+                          />
+                        </div>
+
+                        {isSearchingPlace && (
+                          <span className="absolute right-3 top-2 text-[9px] font-mono text-orange-400 animate-pulse">Searching...</span>
+                        )}
+
+                        {placeSuggestions.length > 0 && (
+                          <div className="absolute left-0 right-0 top-full mt-2 bg-slate-900 border border-white/10 rounded-xl max-h-48 overflow-y-auto shadow-2xl z-50 divide-y divide-white/5 scrollbar-thin">
+                            {placeSuggestions.map((s, sidx) => (
+                              <div
+                                key={sidx}
+                                onClick={() => {
+                                  const currentPlaces = currentTrip.places || [];
+                                  const alreadyHas = currentPlaces.some(p => p.title === s.display_name);
+                                  if (alreadyHas) {
+                                    alert("Place is already on your stops catalog!");
+                                    setPlaceSearchInput('');
+                                    setPlaceSuggestions([]);
+                                    return;
+                                  }
+
+                                  const nextPlace: TripPlace = {
+                                    id: `place_${Date.now()}`,
+                                    tripId: currentTrip.id,
+                                    title: s.display_name,
+                                    description: 'Waypoint stop',
+                                    coords: { lat: parseFloat(s.lat), lng: parseFloat(s.lon) },
+                                    status: 'planned'
+                                  };
+                                  updateTrip(currentTrip.id, { places: [...currentPlaces, nextPlace] });
+                                  setPlaceSearchInput('');
+                                  setPlaceSuggestions([]);
+                                }}
+                                className="p-3 text-left hover:bg-white/5 text-slate-200 cursor-pointer text-[10px] truncate leading-relaxed"
+                              >
+                                ➕ {s.display_name}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Group lists: Visited, Active, and Planned Places */}
+                    {(() => {
+                      const allPl = currentTrip.places || [];
+                      const activeDestinations = allPl.filter(p => p.status === 'active');
+                      const plannedPlaces = allPl.filter(p => p.status === 'planned');
+                      const visitedPlaces = allPl.filter(p => p.status === 'visited');
+
+                      return (
+                        <div className="space-y-6">
+                          
+                          {/* Active destination card Section */}
+                          {activeDestinations.length > 0 && (
+                            <div className="space-y-2.5">
+                              <span className="text-[10px] uppercase font-mono tracking-widest text-orange-400 font-extrabold flex items-center space-x-1.5 animate-pulse">
+                                📍 Active Checkpoint Destination
+                              </span>
+                              <div className="grid grid-cols-1 gap-2">
+                                {activeDestinations.map(p => (
+                                  <div key={p.id} className="p-3.5 rounded-xl border border-orange-500/20 bg-orange-500/5 flex items-center justify-between gap-3">
+                                    <div className="min-w-0 flex-1">
+                                      <h4 className="font-extrabold text-slate-100 flex items-center gap-1.5 truncate">
+                                        <span className="text-orange-400">📍</span>
+                                        {p.title}
+                                      </h4>
+                                      <p className="text-[9px] text-slate-500 font-mono mt-0.5">COORDS: {p.coords.lat.toFixed(4)}, {p.coords.lng.toFixed(4)}</p>
+                                    </div>
+                                    <div className="flex items-center space-x-1.5 flex-shrink-0">
+                                      <button
+                                        onClick={() => {
+                                          const nextPlList = allPl.map(item => 
+                                            item.id === p.id 
+                                              ? { ...item, status: 'visited' as const, visitedAt: new Date().toISOString() } 
+                                              : item
+                                          );
+                                          updateTrip(currentTrip.id, { places: nextPlList });
+                                        }}
+                                        className="rounded-lg bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-bold px-3 py-1.5 text-[10px] transition-colors cursor-pointer"
+                                      >
+                                        ✓ Reached
+                                      </button>
+                                      <button
+                                        onClick={() => {
+                                          const nextPlList = allPl.filter(item => item.id !== p.id);
+                                          updateTrip(currentTrip.id, { places: nextPlList });
+                                        }}
+                                        className="rounded-lg bg-slate-900 border border-white/5 hover:bg-rose-500/10 text-rose-400 px-2.5 py-1.5 text-[10px] transition-colors cursor-pointer"
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                          {/* Planned Places List */}
+                          <div className="space-y-2.5">
+                            <span className="text-[10px] uppercase font-mono tracking-widest text-slate-400 font-bold block">
+                              🎯 Planned Places / Objectives ({plannedPlaces.length})
+                            </span>
+                            {plannedPlaces.length > 0 ? (
+                              <div className="divide-y divide-white/5 border border-white/5 rounded-xl overflow-hidden bg-slate-900/15">
+                                {plannedPlaces.map(p => (
+                                  <div key={p.id} className="p-3 flex items-center justify-between gap-3 hover:bg-white/5 transition-colors">
+                                    <div className="min-w-0 flex-1">
+                                      <p className="font-semibold text-slate-200 truncate pr-2">🎯 {p.title}</p>
+                                      <p className="text-[9px] text-slate-500 font-mono mt-0.5">COORDS: {p.coords.lat.toFixed(4)}, {p.coords.lng.toFixed(4)}</p>
+                                    </div>
+                                    <div className="flex items-center space-x-1.5 flex-shrink-0">
+                                      <button
+                                        onClick={() => {
+                                          const nextPlList = allPl.map(item => 
+                                            item.id === p.id 
+                                              ? { ...item, status: 'visited' as const, visitedAt: new Date().toISOString() } 
+                                              : item
+                                          );
+                                          updateTrip(currentTrip.id, { places: nextPlList });
+                                        }}
+                                        className="rounded-lg bg-emerald-500/10 hover:bg-emerald-500 hover:text-slate-950 text-emerald-400 border border-emerald-500/20 px-2.5 py-1.5 text-[10px] transition-all cursor-pointer font-bold"
+                                      >
+                                        ✓ Mark Visited
+                                      </button>
+                                      <button
+                                        onClick={() => {
+                                          const nextPlList = allPl.map(item => 
+                                            item.id === p.id 
+                                              ? { ...item, status: 'active' as const } 
+                                              : item.status === 'active' 
+                                                ? { ...item, status: 'planned' as const } 
+                                                : item
+                                          );
+                                          updateTrip(currentTrip.id, { places: nextPlList });
+                                        }}
+                                        className="rounded-lg bg-indigo-500/10 hover:bg-indigo-500 hover:text-white text-indigo-400 border border-indigo-500/20 px-2.5 py-1.5 text-[10px] transition-all cursor-pointer font-bold"
+                                      >
+                                        📍 Locate
+                                      </button>
+                                      <button
+                                        onClick={() => {
+                                          const nextPlList = allPl.filter(item => item.id !== p.id);
+                                          updateTrip(currentTrip.id, { places: nextPlList });
+                                        }}
+                                        className="text-slate-500 hover:text-rose-400 px-2 py-1 text-[10px] hover:bg-rose-500/10 rounded transition-colors cursor-pointer"
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="p-5 text-center border-dashed border border-white/5 rounded-xl text-slate-500 italic">
+                                No planned waypoints yet. Add some targets using the explorer map or input bar.
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Visited Places List */}
+                          <div className="space-y-2.5">
+                            <span className="text-[10px] uppercase font-mono tracking-widest text-emerald-500 font-bold block">
+                              ✓ Completed / Visited Places ({visitedPlaces.length})
+                            </span>
+                            {visitedPlaces.length > 0 ? (
+                              <div className="divide-y divide-white/5 border border-white/5 rounded-xl overflow-hidden bg-slate-900/15">
+                                {visitedPlaces.map(p => (
+                                  <div key={p.id} className="p-3 flex items-center justify-between gap-3 hover:bg-white/5 transition-colors bg-emerald-500/2">
+                                    <div className="min-w-0 flex-1">
+                                      <p className="font-semibold text-emerald-400 truncate pr-2 line-through opacity-75">✓ {p.title}</p>
+                                      <div className="flex items-center space-x-2 mt-0.5">
+                                        <p className="text-[9px] text-slate-500 font-mono">COORDS: {p.coords.lat.toFixed(4)}, {p.coords.lng.toFixed(4)}</p>
+                                        {p.visitedAt && (
+                                          <p className="text-[9px] text-slate-400 font-mono bg-emerald-500/10 text-emerald-400 px-1 py-0.2 rounded">
+                                            Visited on {new Date(p.visitedAt).toLocaleDateString()}
+                                          </p>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <div className="flex items-center space-x-1.5 flex-shrink-0">
+                                      <button
+                                        onClick={() => {
+                                          const nextPlList = allPl.map(item => 
+                                            item.id === p.id 
+                                              ? { ...item, status: 'planned' as const, visitedAt: undefined } 
+                                              : item
+                                          );
+                                          updateTrip(currentTrip.id, { places: nextPlList });
+                                        }}
+                                        className="rounded-lg bg-orange-500/5 hover:bg-orange-500/20 text-orange-400 border border-orange-500/10 px-2 py-1 text-[10px] transition-colors cursor-pointer"
+                                      >
+                                        Revert to Planned
+                                      </button>
+                                      <button
+                                        onClick={() => {
+                                          const nextPlList = allPl.filter(item => item.id !== p.id);
+                                          updateTrip(currentTrip.id, { places: nextPlList });
+                                        }}
+                                        className="text-slate-500 hover:text-rose-450 px-2 py-1 text-[10px] hover:bg-rose-500/10 rounded transition-colors cursor-pointer"
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="p-5 text-center border-dashed border border-white/5 rounded-xl text-slate-500 italic">
+                                No completed checkpoints recorded. Pin locations or mark them as visited to view your history log.
+                              </div>
+                            )}
+                          </div>
+
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 
@@ -2048,6 +2598,89 @@ export const TripsView: React.FC<TripsViewProps> = ({ showCreateFormDirectly = f
             )}
           </div>
 
+        </div>
+      )}
+
+      {/* SHINY FINISH SUMMARY & CONFIRMATION MODAL */}
+      {showFinishConfirmation && currentTrip && (
+        <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-md animate-fade-in font-sans">
+          <div className="relative w-full max-w-md rounded-2xl border border-white/10 bg-slate-900 p-6 shadow-2xl space-y-5 text-white">
+            <div className="flex items-center space-x-3 text-orange-400">
+              <span className="text-2xl">🏁</span>
+              <div>
+                <h3 className="text-base font-bold text-slate-100">Finish Road Trip</h3>
+                <p className="text-[10px] text-slate-400">Review your final voyage details before archiving.</p>
+              </div>
+            </div>
+
+            {/* Summary statistics */}
+            <div className="rounded-xl bg-slate-950 p-4 border border-white/5 space-y-3.5 text-xs">
+              <span className="text-[9px] uppercase tracking-wider font-mono text-slate-505 block">Voyage Statistics Summary</span>
+              
+              <div className="grid grid-cols-2 gap-3.5">
+                <div className="bg-slate-900/40 p-2.5 rounded-lg border border-white/5">
+                  <span className="text-slate-500 block text-[9px] font-mono uppercase">Places Visited</span>
+                  <span className="text-sm font-black text-emerald-400 mt-1 block font-sans">
+                    ✓ {currentTrip.places ? currentTrip.places.filter(p => p.status === 'visited').length : 0} Places
+                  </span>
+                </div>
+                <div className="bg-slate-900/40 p-2.5 rounded-lg border border-white/5">
+                  <span className="text-slate-500 block text-[9px] font-mono uppercase">Expenses Logged</span>
+                  <span className="text-sm font-black text-orange-400 mt-1 block">
+                    ₹{getTripBudgetUsage(currentTrip.id).toLocaleString()}
+                  </span>
+                </div>
+                <div className="bg-slate-900/40 p-2.5 rounded-lg border border-white/5">
+                  <span className="text-slate-500 block text-[9px] font-mono uppercase">Segment Distance</span>
+                  <span className="text-sm font-black text-indigo-400 mt-1 block">
+                    420 km
+                  </span>
+                </div>
+                <div className="bg-slate-900/40 p-2.5 rounded-lg border border-white/5">
+                  <span className="text-slate-500 block text-[9px] font-mono uppercase">Crew Members</span>
+                  <span className="text-sm font-black text-white mt-1 block font-sans">
+                    👥 {currentTrip.members.length} Members
+                  </span>
+                </div>
+              </div>
+
+              <div className="border-t border-white/5 pt-2 flex justify-between text-[11px]">
+                <span className="text-slate-400 font-sans">Journey Track:</span>
+                <span className="font-bold text-slate-200 truncate max-w-[200px]" title={currentTrip.name}>{currentTrip.name}</span>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-slate-450 leading-relaxed font-sans">
+              Upon finishing, this trip status becomes <strong className="text-slate-300">Completed</strong>, which transitions it directly into your Completed Voyages catalog, and unlocks corresponding achievement checkpoints.
+            </p>
+
+            <div className="flex items-center space-x-2 justify-end pt-2">
+              <button
+                type="button"
+                onClick={() => setShowFinishConfirmation(false)}
+                className="rounded-xl border border-white/10 bg-slate-950 px-4 py-2 text-xs font-bold text-slate-400 hover:text-white transition-colors cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  completeTripItem(currentTrip.id);
+                  setShowFinishConfirmation(false);
+                  
+                  // Hide from Active selectors, switch selector logic automatically
+                  if (activeTripId === currentTrip.id) {
+                    setActiveTripId('');
+                  }
+                  setSelectedTripId(null);
+                  alert(`Congratulation on completing "${currentTrip.name}" trip!`);
+                }}
+                className="rounded-xl bg-orange-500 hover:bg-orange-600 text-slate-950 font-black text-xs px-5 py-2 transition-all cursor-pointer shadow-lg shadow-orange-500/10"
+              >
+                Finish Voyage
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
